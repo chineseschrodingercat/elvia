@@ -10,6 +10,7 @@ class Node {
   constructor(tag) { this.tagName = tag; this.children = []; this._text = ""; this.attributes = {}; this.dataset = {}; this.className = ""; this.listeners = {}; this.classList = {add: value => { this.className += " " + value; }}; }
   set textContent(value) { this._text = value; this.children = []; }
   get textContent() { return this._text + this.children.map(node => node.textContent).join(""); }
+  before(node) { this.previous = node; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this._text = ""; this.children = nodes; }
   setAttribute(key, value) { this.attributes[key] = value; }
@@ -59,13 +60,14 @@ test("an unavailable concise abstract points to the first ordered finding withou
   assert.ok(!stale.text.includes("Second source major finding"));
 });
 
-async function availability(result, failure = false) {
+async function availability(result, failure = false, updates = []) {
   const node = create("aside"); node.dataset.paperAvailability = record.case_id;
   const calls = [];
   const document = {createElement: create, querySelectorAll: () => [node]};
   const context = {document, window: {}, URLSearchParams, fetch: async url => {
     calls.push(url);
     if (failure) throw new Error("Synthetic failure");
+    if(url.startsWith('/api/author-updates/'))return {ok:true,json:async()=>({updates})};
     return {ok: true, json: async () => ({papers: {[record.case_id]: result}})};
   }};
   vm.runInNewContext(fs.readFileSync("website/preview/site/paper-availability.js", "utf8"), context);
@@ -75,7 +77,7 @@ async function availability(result, failure = false) {
 
 test("contribution availability stays compact and retains its exact paper route and optional details", async () => {
   const {node, calls} = await availability({status: "available", available: true, message: "Synthetic operational availability only."});
-  assert.deepEqual(calls, ["/api/paper-availability"]);
+  assert.deepEqual(calls, ["/api/paper-availability","/api/author-updates/fictional-opening"]);
   assert.equal(walk(node).filter(item => item.tagName === "h2").length, 0);
   assert.ok(node.children[0].textContent.startsWith("Contribution availability:"));
   const action = walk(node).find(item => item.tagName === "a");
@@ -84,6 +86,15 @@ test("contribution availability stays compact and retains its exact paper route 
   const details = walk(node).find(item => item.tagName === "details");
   assert.ok(details.textContent.includes("Synthetic operational availability only."));
   assert.equal(details.open, undefined);
+});
+
+test("signed updates and their history remain reachable on a reserved paper", async () => {
+  const first={author:"A. Author",version:"v3",statement:"A signed statement.",url:"https://arxiv.org/abs/1234.56789v3",decided:"2026-01-01"};
+  const {node}=await availability({status:"in_progress",available:false,message:"Reserved."},false,[first,{...first,version:"v2",url:""}]);
+  const panel=node.previous;
+  assert.ok(panel.textContent.includes("Earlier author updates (1)"));
+  assert.equal(walk(panel).find(n=>n.textContent==="Read the revised manuscript").href,first.url);
+  assert.equal(walk(panel).find(n=>n.textContent==="Submit an author update").href,"/contribute.html?view=author-update&case=fictional-opening");
 });
 
 test("availability failure remains actionable without implying a scientific decision", async () => {

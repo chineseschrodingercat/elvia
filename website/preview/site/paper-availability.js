@@ -29,6 +29,44 @@
       if(!compact){const retry=document.createElement('button');retry.type='button';retry.textContent='Check again';retry.addEventListener('click',()=>{request=null;attach(node,caseId);});node.append(retry);}
     }
   }
+  function element(tag,text){
+    const node=document.createElement(tag);
+    node.textContent=text;
+    return node;
+  }
+  function publishedUpdate(item){
+    const entry=document.createElement('article');
+    const date=new Date(item.decided).toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
+    entry.append(element('strong',item.author),element('p',[item.version,date].filter(Boolean).join(' · ')),element('p',item.statement));
+    if(item.url){
+      const manuscript=element('a','Read the revised manuscript');
+      manuscript.href=item.url;manuscript.rel='noopener noreferrer';entry.append(manuscript);
+    }
+    return entry;
+  }
+  async function showAuthorUpdates(node,caseId){
+    const section=document.createElement('section');section.className='author-updates';section.id='author-updates';
+    const compose=element('a','Submit an author update');
+    compose.href='/contribute.html?'+new URLSearchParams({view:'author-update',case:caseId});
+    section.append(compose);node.before(section);
+    try{
+      const response=await fetch('/api/author-updates/'+encodeURIComponent(caseId),{credentials:'omit',cache:'no-store'});
+      if(!response.ok)throw new Error();
+      const {updates}=await response.json();
+      if(!updates.length)return;
+      section.replaceChildren(element('h2','Author updates'),publishedUpdate(updates[0]));
+      if(updates.length>1){
+        const earlier=document.createElement('details');
+        earlier.append(element('summary','Earlier author updates ('+(updates.length-1)+')'));
+        for(const item of updates.slice(1))earlier.append(publishedUpdate(item));
+        section.append(earlier);
+      }
+      section.append(compose);
+    }catch{section.append(element('small','Author updates could not be loaded. Refresh to try again.'));}
+  }
   window.ELVIA_PAPER_STATUS={attach};
-  document.querySelectorAll('[data-paper-availability]').forEach(node=>attach(node,node.dataset.paperAvailability));
+  document.querySelectorAll('[data-paper-availability]').forEach(node=>{
+    attach(node,node.dataset.paperAvailability);
+    showAuthorUpdates(node,node.dataset.paperAvailability);
+  });
 })();

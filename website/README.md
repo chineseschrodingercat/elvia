@@ -38,6 +38,10 @@ migration on a separate restored copy. Confirm that the previous 27 application
 tables plus SQLite sequence retain identical rows, protected settings/keys retain
 their hashes, and the resulting 31 application tables pass integrity checks.
 
+## Signed author updates
+
+Each canonical case page links to its own signed author response form. Verified contributors may submit text and an optional public manuscript link independently of report reservations. The Author updates tab in the management workspace publishes a response upon approval. A new operational table stores submissions, moderation decisions and public update numbers. Back up and restore it with the existing workspace database. Formal scientific revision and review remain governed by the record protocol.
+
 ## Current authentication
 
 Registration opens contribution choices; reviewer access has a separate

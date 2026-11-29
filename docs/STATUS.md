@@ -4,6 +4,10 @@ The public website is [elvia-atlas.org](https://elvia-atlas.org/). It hosts the
 homepage, 1,214-paper Math/ICML/NeurIPS 2025 Atlas and contribution workspace. Windows starts
 the service after boot; the computer must remain awake and connected.
 
+## Author response workflow
+
+Authors can submit a signed statement for a specific Atlas case and return to add a public manuscript link. The management workspace provides a moderation queue. An approved statement appears alongside the case analysis with a date and its own update number. Existing evidence records retain their published revision history.
+
 ## Current collection
 
 - 1,214 first-edition scientific records: 514 Math 2025, 400 ICML 2025 and 300 NeurIPS 2025.
