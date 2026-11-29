@@ -39,7 +39,7 @@
     const date=new Date(item.decided).toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
     entry.append(element('strong',item.author),element('p',[item.version,date].filter(Boolean).join(' · ')),element('p',item.statement));
     if(item.url){
-      const manuscript=element('a','Read the revised manuscript');
+      const manuscript=element('a','View linked publication');
       manuscript.href=item.url;manuscript.rel='noopener noreferrer';entry.append(manuscript);
     }
     return entry;

@@ -741,7 +741,7 @@ async function authorUpdatePage() {
     main.append(p('Choose a paper in the Atlas to respond to its analysis.'),link('Find your paper','/atlas/'));
     return;
   }
-  main.append(p('Your signed statement will appear alongside the analysis after approval. You can add a public manuscript link later using this same form.'));
+  main.append(p('Your signed statement will appear alongside this analysis after approval. You can return to this form to add a link later.'));
   if(!session.user){
     main.append(el('div',{class:'form-actions'},link('Sign in',authHref('login'),'button button-primary'),link('Register with your institutional email',authHref('register'),'button button-secondary')));
     return;
@@ -754,8 +754,8 @@ async function authorUpdatePage() {
   }
   const form=el('form',{class:'auth-form form-grid'},
     field('statement','Public statement','textarea',latest?.statement||'','Up to 3,500 characters.',true),
-    field('version','Manuscript version','text',latest?.version||'','For example, arXiv v3.'),
-    field('url','Public manuscript link','url',latest?.url||'','Use a public HTTPS link when available.'),
+    field('version','Manuscript version','text',latest?.version||'','For example, v3, revised manuscript, or version of record.'),
+    field('url','Public paper or correction link','url',latest?.url||'','Link to a publisher page, DOI, preprint, or institutional repository.'),
     check('consent','I am an author of this paper and agree to publish this statement under my name, '+session.user.name+'.',false,true),
     el('div',{class:'form-actions full'},el('button',{type:'submit',class:'button button-primary'},'Submit for approval'),link('View case',selectedCase.caseUrl)));
   form.elements.statement.maxLength=3500;

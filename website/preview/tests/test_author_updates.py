@@ -68,7 +68,7 @@ class AuthorUpdates(unittest.TestCase):
         later = {
             **data,
             "previous": saved["id"],
-            "url": "https://arxiv.org/abs/1234.56789v3",
+            "url": "https://doi.org/10.1234/synthetic.correction",
         }
         second = member.call("POST", path, later)[1]
         self.assertEqual(guest.call("GET", path)[1]["updates"], [first])

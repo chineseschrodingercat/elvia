@@ -59,16 +59,16 @@ def submit(db, atlas, user, case_id, data, new_id, now):
         try:
             parts = urlsplit(url)
             valid = (
-                parts.scheme == "https"
+                parts.scheme in ("http", "https")
                 and parts.hostname
                 and parts.username is None
                 and parts.password is None
                 and not re.search(r"[\s\\]", url)
-                and parts.port in (443, None)
+                and (parts.port is None or parts.port > 0)
             )
         except ValueError:
             valid = False
-        reports.need(valid, "Enter a public HTTPS link or leave the link empty.")
+        reports.need(valid, "Enter a full http:// or https:// publication link, or leave this field empty.")
     last = latest(db, case_id, user["id"])
     same = last and (last["statement"], last["version"], last["url"]) == (
         statement,

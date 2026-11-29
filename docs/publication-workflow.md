@@ -7,7 +7,7 @@ there is no one-click publishing control in the current admin interface.
 
 ## Signed author updates
 
-An author opens **Submit an author update** on the paper’s case page, signs in, and submits a short statement. A manuscript version and public HTTPS link are optional. The same form lets the author add a link or submit a later statement. In the management workspace, open **Author updates** and choose **Approve and publish** or **Decline**. Approval displays the signed update on the case page immediately. Previous approved updates remain available by date. Author updates have their own sequence and do not modify the formal analysis record or reserve the paper.
+An author opens **Submit an author update** on the paper’s case page, signs in, and submits a short statement. A manuscript version and public paper or correction link are optional. Links may point to a journal, DOI, preprint, or institutional repository. The same form lets the author add a link or submit a later statement. In the management workspace, open **Author updates** and choose **Approve and publish** or **Decline**. Approval displays the signed update on the case page immediately. Previous approved updates remain available by date. Author updates have their own sequence and do not modify the formal analysis record or reserve the paper.
 
 ## 1. Review the submitted files
 

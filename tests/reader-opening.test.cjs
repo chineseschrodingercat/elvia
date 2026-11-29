@@ -89,11 +89,11 @@ test("contribution availability stays compact and retains its exact paper route 
 });
 
 test("signed updates and their history remain reachable on a reserved paper", async () => {
-  const first={author:"A. Author",version:"v3",statement:"A signed statement.",url:"https://arxiv.org/abs/1234.56789v3",decided:"2026-01-01"};
+  const first={author:"A. Author",version:"v3",statement:"A signed statement.",url:"https://doi.org/10.1234/synthetic.correction",decided:"2026-01-01"};
   const {node}=await availability({status:"in_progress",available:false,message:"Reserved."},false,[first,{...first,version:"v2",url:""}]);
   const panel=node.previous;
   assert.ok(panel.textContent.includes("Earlier author updates (1)"));
-  assert.equal(walk(panel).find(n=>n.textContent==="Read the revised manuscript").href,first.url);
+  assert.equal(walk(panel).find(n=>n.textContent==="View linked publication").href,first.url);
   assert.equal(walk(panel).find(n=>n.textContent==="Submit an author update").href,"/contribute.html?view=author-update&case=fictional-opening");
 });
 
