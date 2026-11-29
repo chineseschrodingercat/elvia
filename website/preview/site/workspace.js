@@ -786,7 +786,7 @@ async function authorUpdatePage() {
   }
   const form=el('form',{class:'auth-form form-grid'},
     first?field('identity_source','Where can the moderator verify your email?','select',identity.proof_url?'profile':'paper',
-      'Verified email: '+identity.email+'. If you have moved institutions, choose the profile option.',true,[['paper','This email is listed for me in the original paper'],['profile','An official profile connects this email to my published name']]):null,
+      'Choose the original paper if it lists '+identity.email+' for you. Otherwise, choose an official profile.',true,[['paper','Original paper'],['profile','Institutional or publisher profile']]):null,
     first?field('proof_url','Public profile for identity verification','url',identity.proof_url,
       'Use a publisher or institutional profile showing your identity and email. Only moderators see this link.',true):null,
     field('statement','Public statement','textarea',latest?.statement||'','Up to 3,500 characters.',true),
@@ -832,7 +832,7 @@ async function authorUpdateQueue() {
     }else if(legacy)details.append(p('This earlier response needs identity information. The author can resubmit using the same form.','status-box'));
     else details.append(p('Authorship previously verified for this account and paper.','small'));
     if(!nameOnly){
-      details.append(p(row.statement,'author-statement'));
+      details.append(el('h3',{},'Public statement'),p(row.statement,'author-statement'));
       if(row.version)details.append(p('Manuscript version: '+row.version));
       if(row.url)details.append(reference(row.url,row.url));
     }
