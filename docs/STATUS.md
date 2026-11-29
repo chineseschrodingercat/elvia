@@ -6,7 +6,7 @@ the service after boot; the computer must remain awake and connected.
 
 ## Author response workflow
 
-Authors can submit a signed statement for a specific Atlas case and return to add a public manuscript link. The management workspace provides a moderation queue. An approved statement appears alongside the case analysis with a date and its own update number. Existing evidence records retain their published revision history.
+Listed authors can submit a signed statement for a specific Atlas case and return to add a public manuscript link. First publication requires staff verification of the byline and institutional mailbox. Name differences follow a private verification route in the same form. The management workspace provides a moderation queue. An approved statement appears alongside the case analysis with a date and its own update number. Existing evidence records retain their published revision history.
 
 ## Current collection
 
