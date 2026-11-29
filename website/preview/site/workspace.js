@@ -781,7 +781,8 @@ async function authorUpdatePage() {
   main.append(p('Public byline: '+identity.author+'. '+(first?'A moderator will check your authorship and response together.':'Your authorship on this paper has been verified.'),'status-box'));
   if(latest){
     const states={pending:'Awaiting approval',approved:'Published',declined:'Declined'};
-    main.append(p('Your latest submission: '+states[latest.status]+'.'+(latest.status==='declined'&&first?' Check your identity reference before resubmitting.':''),'small'));
+    const message=latest.needs_identity?'Your earlier response is saved. Confirm your identity details below and submit it again for review.':'Your latest submission: '+states[latest.status]+'.'+(latest.status==='declined'&&first?' Check your identity reference before resubmitting.':'');
+    main.append(p(message,latest.needs_identity?'status-box':'small'));
   }
   const form=el('form',{class:'auth-form form-grid'},
     first?field('identity_source','Where can the moderator verify your email?','select',identity.proof_url?'profile':'paper',

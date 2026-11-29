@@ -127,6 +127,9 @@ class AuthorUpdates(unittest.TestCase):
                 "identity_status"
             ]
         )
+        self.assertTrue(
+            member.call("GET", path + "/mine")[1]["latest"]["needs_identity"]
+        )
         code, saved = member.call(
             "POST",
             path,
@@ -134,6 +137,9 @@ class AuthorUpdates(unittest.TestCase):
         )
         self.assertEqual(code, 201, saved)
         self.assertNotEqual(saved["id"], "au_123")
+        self.assertFalse(
+            member.call("GET", path + "/mine")[1]["latest"]["needs_identity"]
+        )
         self.assertEqual(
             self.admin.call(
                 "POST",

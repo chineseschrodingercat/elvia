@@ -645,7 +645,12 @@ class Handler(BaseHTTPRequestHandler):
                     self.auth(user)
                     row=author_updates.latest(db,update_path[1],user["id"])
                     ctx=reports.atlas_context(self.server.atlas,update_path[1])
-                    return 200, {"latest":dict(row) if row else None,"identity":author_identity.identity(db,self.server.atlas,ctx,user)}
+                    identity=author_identity.identity(db,self.server.atlas,ctx,user)
+                    latest=dict(row) if row else None
+                    if latest and latest["status"]=="pending":
+                        has_check=db.execute("SELECT 1 FROM author_identity_checks WHERE update_id=? AND status='pending'",(latest["id"],)).fetchone()
+                        latest["needs_identity"]=not has_check and not (identity["mode"]=="verified" and identity["author"]==latest["author"])
+                    return 200, {"latest":latest,"identity":identity}
                 return 200, {"updates":author_updates.public_rows(db,update_path[1])}
             if path == "/api/admin/author-updates":
                 self.auth(user,admin=True)
