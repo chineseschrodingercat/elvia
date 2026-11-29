@@ -40,7 +40,7 @@ their hashes, and the resulting 31 application tables pass integrity checks.
 
 ## Signed author updates
 
-Each canonical case page links to its own signed author response form. Verified contributors may submit text and an optional public manuscript link independently of report reservations. The Author updates tab in the management workspace publishes a response upon approval. A new operational table stores submissions, moderation decisions and public update numbers. Back up and restore it with the existing workspace database. Formal scientific revision and review remain governed by the record protocol.
+Each canonical case page links to its own signed author response form. Only a verified institutional account that matches the published byline or has completed a private name check can submit a signed update. First publication binds the account and its verified mailbox to one author on this paper after a staff identity check. Verification sources and moderator decisions stay in operational storage. Author updates accept text and an optional public publication link independently of report reservations. The Author updates tab in the management workspace publishes a response upon approval. A new operational table stores submissions, moderation decisions and public update numbers. Back up and restore it with the existing workspace database. Formal scientific revision and review remain governed by the record protocol.
 
 ## Current authentication
 

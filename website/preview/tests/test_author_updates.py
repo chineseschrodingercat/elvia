@@ -10,6 +10,233 @@ class AuthorUpdates(unittest.TestCase):
     setUp = helpers.ServiceContract.setUp
     tearDown = helpers.ServiceContract.tearDown
 
+    def member(self, name, email):
+        client = helpers.Client(self.base)
+        code, info = client.call(
+            "POST",
+            "/api/auth/register",
+            {"name": name, "email": email, "password": "Author-test-password-42"},
+        )
+        self.assertEqual(code, 201, info)
+        return client
+
+    def test_only_listed_authors_submit_and_mismatches_use_private_verification(self):
+        self.server.atlas = SyntheticAtlas()
+        path = "/api/author-updates/synthetic-paper"
+        reader = self.member("Different Name", "different@example.edu")
+        data = {
+            "statement": "A public statement.",
+            "version": "",
+            "url": "",
+            "previous": "",
+            "consent": True,
+            "author": "Example Author",
+        }
+        self.assertEqual(reader.call("POST", path, data)[0], 403)
+        self.assertEqual(
+            reader.call("GET", path + "/mine")[1]["identity"]["mode"], "unmatched"
+        )
+        self.assertEqual(
+            reader.call(
+                "POST",
+                path + "/identity",
+                {
+                    "author": "Unlisted Name",
+                    "proof_url": "https://example.edu/staff",
+                    "consent": True,
+                },
+            )[0],
+            400,
+        )
+        claim = {
+            "author": "Example Author",
+            "proof_url": "https://example.edu/different",
+            "consent": True,
+        }
+        self.assertEqual(
+            reader.call("POST", path + "/identity", {**claim, "proof_url": ""})[0], 400
+        )
+        code, receipt = reader.call("POST", path + "/identity", claim)
+        self.assertEqual(code, 201, receipt)
+        self.assertEqual(
+            reader.call("POST", path + "/identity", claim)[1]["id"], receipt["id"]
+        )
+        self.assertEqual(reader.call("POST", path, data)[0], 403)
+        self.assertEqual(helpers.Client(self.base).call("GET", path)[1]["updates"], [])
+        endpoint = "/api/admin/author-identity/" + receipt["id"]
+        self.assertEqual(
+            reader.call(
+                "POST", endpoint, {"decision": "approved", "verify_author": True}
+            )[0],
+            403,
+        )
+        self.assertEqual(
+            self.admin.call("POST", endpoint, {"decision": "approved"})[0], 400
+        )
+        self.assertEqual(
+            self.admin.call(
+                "POST", endpoint, {"decision": "approved", "verify_author": True}
+            )[0],
+            200,
+        )
+        self.assertEqual(
+            reader.call("GET", path + "/mine")[1]["identity"]["mode"], "verified"
+        )
+        code, item = reader.call("POST", path, data)
+        self.assertEqual(code, 201, item)
+        self.assertEqual(
+            self.admin.call(
+                "POST",
+                "/api/admin/author-updates/" + item["id"],
+                {"decision": "approved"},
+            )[0],
+            200,
+        )
+        published = helpers.Client(self.base).call("GET", path)[1]["updates"]
+        self.assertEqual(published[0]["author"], "Example Author")
+        self.assertNotIn("proof_url", published[0])
+        impostor = self.member("Example Author", "another@example.edu")
+        self.assertEqual(impostor.call("POST", path, data)[0], 403)
+        self.assertEqual(
+            impostor.call("GET", path + "/mine")[1]["identity"]["mode"], "claimed"
+        )
+
+    def test_legacy_pending_response_requires_resubmission_without_losing_history(self):
+        self.server.atlas = SyntheticAtlas()
+        member = self.member("Example Author", "author@example.edu")
+        path = "/api/author-updates/synthetic-paper"
+        with helpers.connect(self.server.db_path) as db:
+            owner = db.execute(
+                "SELECT id FROM users WHERE login='author@example.edu'"
+            ).fetchone()[0]
+            db.execute(
+                """INSERT INTO author_updates(id,case_id,title,owner,author,statement,version,url,status,created)
+                VALUES('au_123','synthetic-paper','Synthetic paper',?,'Example Author','Legacy statement','','','pending','2025-01-01')""",
+                (owner,),
+            )
+        self.assertEqual(
+            self.admin.call(
+                "POST",
+                "/api/admin/author-updates/au_123",
+                {"decision": "approved", "verify_author": True},
+            )[0],
+            409,
+        )
+        self.assertIsNone(
+            self.admin.call("GET", "/api/admin/author-updates")[1]["pending"][0][
+                "identity_status"
+            ]
+        )
+        self.assertTrue(
+            member.call("GET", path + "/mine")[1]["latest"]["needs_identity"]
+        )
+        code, saved = member.call(
+            "POST",
+            path,
+            {"statement": "Legacy statement", "previous": "au_123", "consent": True},
+        )
+        self.assertEqual(code, 201, saved)
+        self.assertNotEqual(saved["id"], "au_123")
+        self.assertFalse(
+            member.call("GET", path + "/mine")[1]["latest"]["needs_identity"]
+        )
+        self.assertEqual(
+            self.admin.call(
+                "POST",
+                "/api/admin/author-updates/" + saved["id"],
+                {"decision": "approved", "verify_author": True},
+            )[0],
+            200,
+        )
+        with helpers.connect(self.server.db_path) as db:
+            self.assertEqual(
+                db.execute(
+                    "SELECT status FROM author_updates WHERE id='au_123'"
+                ).fetchone()[0],
+                "superseded",
+            )
+
+    def test_name_matching_and_private_limits(self):
+        import author_identity as identities
+
+        self.assertTrue(identities.matches("Wang, Josephine A", "Joséphine A. Wang"))
+        self.assertFalse(identities.matches("J Wang", "Joséphine A. Wang"))
+        self.assertFalse(identities.matches("Wang", "Joséphine A. Wang"))
+        self.server.atlas = SyntheticAtlas()
+        member = self.member("Example Author", "author@example.edu")
+        path = "/api/author-updates/synthetic-paper"
+        self.assertEqual(
+            member.call("GET", path + "/mine")[1]["identity"]["mode"], "matched"
+        )
+        data = {
+            "statement": "A revision.",
+            "consent": True,
+            "identity_source": "profile",
+        }
+        self.assertEqual(member.call("POST", path, data)[0], 400)
+        data["proof_url"] = "https://example.edu/faculty/author"
+        self.assertEqual(
+            member.call("POST", path, {**data, "author": "Joséphine A. Wang"})[0], 403
+        )
+        code, item = member.call("POST", path, data)
+        self.assertEqual(code, 201, item)
+        pending = self.admin.call("GET", "/api/admin/author-updates")[1]["pending"][0]
+        self.assertEqual(pending["proof_url"], data["proof_url"])
+        self.assertEqual(pending["identity_status"], "pending")
+        twin = self.member("Example Author", "second@example.edu")
+        signed = twin.call("POST", path, data)[1]
+        for expected, current in ((200, item), (409, signed)):
+            self.assertEqual(
+                self.admin.call(
+                    "POST",
+                    "/api/admin/author-updates/" + current["id"],
+                    {"decision": "approved", "verify_author": True},
+                )[0],
+                expected,
+            )
+        public = helpers.Client(self.base).call("GET", path)[1]["updates"]
+        self.assertEqual(len(public), 1)
+        self.assertNotIn("proof_url", public[0])
+        with helpers.connect(self.server.db_path) as db:
+            owner = db.execute(
+                "SELECT id FROM users WHERE login='author@example.edu'"
+            ).fetchone()[0]
+            for i in range(2):
+                identities.create(
+                    db,
+                    "budget" + str(i),
+                    "other" + str(i),
+                    owner,
+                    "Example Author",
+                    "author@example.edu",
+                    "",
+                    None,
+                    "2099-01-01T00:00:00+00:00",
+                )
+            identities.create(
+                db,
+                "budget2",
+                "other2",
+                owner,
+                "Example Author",
+                "author@example.edu",
+                "",
+                None,
+                "2099-01-01T00:00:00+00:00",
+            )
+            with self.assertRaisesRegex(Exception, "three different papers"):
+                identities.create(
+                    db,
+                    "budget3",
+                    "other3",
+                    owner,
+                    "Example Author",
+                    "author@example.edu",
+                    "",
+                    None,
+                    "2099-01-01T00:00:00+00:00",
+                )
+
     def test_submit_approve_and_add_link_without_a_report(self):
         self.server.atlas = SyntheticAtlas()
         member = helpers.Client(self.base)
@@ -56,9 +283,15 @@ class AuthorUpdates(unittest.TestCase):
             ],
             "author@example.edu",
         )
+        self.assertEqual(
+            self.admin.call("POST", moderate, {"decision": "approved"})[0], 400
+        )
         for _ in range(2):
             self.assertEqual(
-                self.admin.call("POST", moderate, {"decision": "approved"})[0], 200
+                self.admin.call(
+                    "POST", moderate, {"decision": "approved", "verify_author": True}
+                )[0],
+                200,
             )
         first = guest.call("GET", path)[1]["updates"][0]
         self.assertEqual(first["edition"], 1)

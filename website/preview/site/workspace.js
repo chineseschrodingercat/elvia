@@ -7,7 +7,9 @@ const main = document.querySelector('#workspace');
 const isHomeAccount = main.dataset.homeAccount === 'true';
 const params = new URLSearchParams(location.search);
 const view = params.get('view') || 'home';
-const caseRoute = parseCaseContext(isHomeAccount&&params.get('next')?new URL(safeWorkspaceNext(params.get('next'))||'/contribute.html',location.origin).searchParams:params);
+const destinationParams=isHomeAccount&&params.get('next')?new URL(safeWorkspaceNext(params.get('next'))||'/contribute.html',location.origin).searchParams:params;
+const caseRoute=parseCaseContext(destinationParams);
+const authorRoute=destinationParams.get('view')==='author-update';
 let selectedCase = null;
 let session, me, scopePolicy, dirty = false, fieldCount = 0, passwordResetToken = '';
 let actionPending = false, navigationPending = false, releasePendingAction = null;
@@ -148,7 +150,7 @@ function guestReadOnlyPage() {
 function homeAccountPage() {
   if(view==='forgot-password'){requestPasswordResetPage();return;}
   if(view==='reset-password'){completePasswordResetPage();return;}
-  if(!session.user){loginPage(view==='register');return;}
+  if(!session.user){loginPage(view==='register',authorRoute);return;}
   title('You are signed in.','Continue in your contribution workspace with your existing account.');
   main.append(link(session.user.force_change?'Open account settings':'Open contribution workspace',session.user.force_change?href('view=account'):afterLogin(),'button button-primary'));
 }
@@ -231,12 +233,13 @@ function nav() {
   document.querySelector('#workspace-navigation')?.replaceChildren(...items);
 }
 
-function loginPage(register=false) {
+function loginPage(register=false,forAuthor=false) {
   if(!isHomeAccount){guestReadOnlyPage();return;}
   const maintainer=!register&&params.get('maintainer')==='1';
-  title(register?'Join the contribution workspace.':maintainer?'Admin and maintainer sign-in.':'Welcome back.',register?'Save a focused analysis, return to your draft and submit it for review. Verify an academic or research-institution email to begin; no reviewer application is needed for your own analysis.':'Sign in to pick up your saved work. Your return links work in another browser with the same account.');
+  if(register&&forAuthor)title('Register to respond to this paper','Use your own institutional email. After email verification you will return to the author form.');
+  else title(register?'Join the contribution workspace.':maintainer?'Admin and maintainer sign-in.':'Welcome back.',register?'Save a focused analysis, return to your draft and submit it for review. Verify an academic or research-institution email to begin; no reviewer application is needed for your own analysis.':'Sign in to pick up your saved work. Your return links work in another browser with the same account.');
   const form=el('form',{class:'form-grid auth-form'});
-  if(register)form.append(field('name','Your name','text','','The name you would like us to use.',true));
+  if(register)form.append(field('name','Your name','text','',forAuthor?'For an author update, use the name on your paper if possible. You can also request a private name check.':'The name you would like us to use.',true));
   form.append(field(register?'email':'login',register?'Academic or research email':'Email or maintainer account',register?'email':'text','',register?'Use .edu, .edu.country, .ac.country or an approved research-institution domain. Personal email accounts are not accepted.':'',true));
   if(register){
     const codeStatus=el('div',{class:'form-message full','aria-live':'polite',hidden:true});
@@ -741,23 +744,60 @@ async function authorUpdatePage() {
     main.append(p('Choose a paper in the Atlas to respond to its analysis.'),link('Find your paper','/atlas/'));
     return;
   }
-  main.append(p('Your signed statement will appear alongside this analysis after approval. You can return to this form to add a link later.'));
+  const readerLink=link('Contribute a reader analysis instead',href('view=compose'));
   if(!session.user){
-    main.append(el('div',{class:'form-actions'},link('Sign in',authHref('login'),'button button-primary'),link('Register with your institutional email',authHref('register'),'button button-secondary')));
+    main.append(p('For authors listed on this paper. Sign in with a verified institutional email. If you are registering, use your published name when possible.'),
+      p('We check authorship with your first response. If your name has changed or is spelled differently, you can request a private name check here.'),
+      el('div',{class:'form-actions'},link('Sign in',authHref('login'),'button button-primary'),link('Register with your institutional email',authHref('register'),'button button-secondary')),readerLink);
     return;
   }
   const path='/author-updates/'+selectedCase.caseId;
-  const {latest}=await api(path+'/mine');
+  const {latest,identity}=await api(path+'/mine');
+  const refresh=()=>navigate(href('view=author-update'));
+  if(!['verified','matched'].includes(identity.mode)){
+    if(identity.mode==='unmatched'){
+      main.append(p('Your account name, '+session.user.name+', could not be matched to one listed author. If you published under a different name, request a private name check below.'),
+        readerLink);
+      if(identity.declined)main.append(p('Your previous name check was declined. You can submit a new reference that shows your verified email and your published name.','status-box'));
+      const form=el('form',{class:'auth-form form-grid'},
+        field('author','Your name on this paper','select','','Choose your own published name.',true,identity.authors.map(name=>[name,name])),
+        field('proof_url','Public identity reference','url','','Use a publisher or institutional page that connects '+identity.email+' to your published name. This reference is visible only to moderators.',true),
+        check('consent','I am the listed author selected above.',false,true),
+        el('button',{type:'submit',class:'button button-primary'},'Request name verification'));
+      form.addEventListener('submit',event=>{event.preventDefault();const data={...formData(form),consent:form.elements.consent.checked};act(async()=>{await api(path+'/identity','POST',data);refresh();});});
+      trackDirty(form);main.append(form);
+    }else{
+      const reasons={waiting:'Your private name check for '+identity.author+' is awaiting review. Return to this form after approval to submit your response.',
+        claimed:'This published name is linked to another account. Sign in with the account you used previously. If that link is incorrect, contact ELVIA.',
+        changed:'The byline or verified email has changed since your account was linked. Contact ELVIA to correct the link.',
+        no_email:'This account has no verified institutional email. Use a verified institutional account to submit an author update.',
+        no_byline:'The published author list is unavailable. Contact ELVIA with the paper link so the byline can be checked.'};
+      main.append(p(reasons[identity.mode]||'The authorship check is unavailable.','status-box'),readerLink);
+      if(['claimed','changed','no_byline','no_email'].includes(identity.mode))main.append(link('Contact ELVIA','/contact.html'));
+    }
+    return;
+  }
+  const first=identity.mode==='matched';
+  main.append(p('Public byline: '+identity.author+'. '+(first?'A moderator will check your authorship and response together.':'Your authorship on this paper has been verified.'),'status-box'));
   if(latest){
     const states={pending:'Awaiting approval',approved:'Published',declined:'Declined'};
-    main.append(p('Your latest submission: '+states[latest.status]+'.','status-box'));
+    const message=latest.needs_identity?'Your earlier response is saved. Confirm your identity details below and submit it again for review.':'Your latest submission: '+states[latest.status]+'.'+(latest.status==='declined'&&first?' Check your identity reference before resubmitting.':'');
+    main.append(p(message,latest.needs_identity?'status-box':'small'));
   }
   const form=el('form',{class:'auth-form form-grid'},
+    first?field('identity_source','Where can the moderator verify your email?','select',identity.proof_url?'profile':'paper',
+      'Choose the original paper if it lists '+identity.email+' for you. Otherwise, choose an official profile.',true,[['paper','Original paper'],['profile','Institutional or publisher profile']]):null,
+    first?field('proof_url','Public profile for identity verification','url',identity.proof_url,
+      'Use a publisher or institutional profile showing your identity and email. Only moderators see this link.',true):null,
     field('statement','Public statement','textarea',latest?.statement||'','Up to 3,500 characters.',true),
-    field('version','Manuscript version','text',latest?.version||'','For example, v3, revised manuscript, or version of record.'),
-    field('url','Public paper or correction link','url',latest?.url||'','Link to a publisher page, DOI, preprint, or institutional repository.'),
-    check('consent','I am an author of this paper and agree to publish this statement under my name, '+session.user.name+'.',false,true),
+    field('version','Manuscript version','text',latest?.version||'','For example, v3 or the journal version of record.'),
+    field('url','Public paper or correction link','url',latest?.url||'','Publisher page, DOI, preprint, or institutional repository. You can add this later.'),
+    check('consent','I am '+identity.author+', an author of this paper, and agree to publish this statement under that name.',false,true),
     el('div',{class:'form-actions full'},el('button',{type:'submit',class:'button button-primary'},'Submit for approval'),link('View case',selectedCase.caseUrl)));
+  if(first){
+    const showReference=()=>{const input=form.elements.proof_url;const show=form.elements.identity_source.value==='profile';input.disabled=!show;input.closest('.field').hidden=!show;setRequired(input,show);};
+    form.elements.identity_source.addEventListener('change',showReference);showReference();
+  }
   form.elements.statement.maxLength=3500;
   form.elements.statement.rows=6;
   form.elements.version.maxLength=80;
@@ -766,30 +806,41 @@ async function authorUpdatePage() {
   form.addEventListener('submit',event=>{
     event.preventDefault();
     const data={...formData(form),consent:form.elements.consent.checked,previous:latest?.id||''};
-    act(async()=>{
-      await api(path,'POST',data);
-      navigate(href('view=author-update'));
-    });
+    act(async()=>{await api(path,'POST',data);refresh();});
   });
-  main.append(form);
+  main.append(form,readerLink);
 }
 
 async function authorUpdateQueue() {
-  const {pending}=await api('/admin/author-updates');
-  if(!pending.length){main.append(p('No author updates awaiting approval.'));return;}
-  for(const row of pending){
-    const section=el('article',{class:'paper-item'},el('div',{},
-      el('h2',{},link(row.title,'/atlas/cases/'+row.case_id+'.html')),
-      p(row.author+' · '+row.email+' · '+fmt(row.created),'small'),
-      p(row.statement,'author-statement'),
-      row.version?p('Manuscript version: '+row.version):null,
-      row.url?el('a',{href:row.url,target:'_blank',rel:'noopener noreferrer'},row.url):null));
-    const decision=(value)=>act(async()=>{
-      await api('/admin/author-updates/'+row.id,'POST',{decision:value});
-      navigate(href('view=maintainer&tab=author-updates',false));
-    });
-    section.append(el('div',{class:'form-actions'},button('Approve and publish',()=>decision('approved'),true),button('Decline',()=>decision('declined'))));
-    main.append(section);
+  const {pending,names}=await api('/admin/author-updates');
+  if(!pending.length&&!names.length){main.append(p('No author updates awaiting approval.'));return;}
+  for(const row of [...names,...pending]){
+    const nameOnly=!row.statement;
+    const needsCheck=nameOnly||row.identity_status==='pending';
+    const legacy=!nameOnly&&!row.identity_status;
+    const unavailable=!row.paper_url;
+    const details=el('div',{},el('h2',{},link(row.title,'/atlas/cases/'+row.case_id+'.html')),
+      p((nameOnly?'Private name check':'Signed response')+' · '+fmt(row.created),'small'),
+      p('Published name: '+row.author),
+      p('Account: '+row.account_name+' · '+(row.email||'No verified email'),'small'));
+    const reference=(label,url)=>el('a',{href:url,target:'_blank',rel:'noopener noreferrer'},label);
+    if(unavailable)details.append(p('The source record is temporarily unavailable. Reload before verifying this author.','status-box'));
+    else if(needsCheck){
+      details.append(p('Confirm that the published author can be independently connected to this verified email. A matching name or institution alone is insufficient.'),
+        reference('Check the original paper',row.paper_url));
+      if(row.proof_url)details.append(p('Private reference supplied by the account holder:'),reference(row.proof_url,row.proof_url));
+    }else if(legacy)details.append(p('This earlier response needs identity information. The author can resubmit using the same form.','status-box'));
+    else details.append(p('Authorship previously verified for this account and paper.','small'));
+    if(!nameOnly){
+      details.append(el('h3',{},'Public statement'),p(row.statement,'author-statement'));
+      if(row.version)details.append(p('Manuscript version: '+row.version));
+      if(row.url)details.append(reference(row.url,row.url));
+    }
+    const endpoint=(nameOnly?'/admin/author-identity/':'/admin/author-updates/')+row.id;
+    const decision=value=>act(async()=>{await api(endpoint,'POST',{decision:value,verify_author:needsCheck&&value==='approved'});navigate(href('view=maintainer&tab=author-updates',false));});
+    const approve=nameOnly?'Verify author':needsCheck?'Verify author and publish':'Approve and publish';
+    main.append(el('article',{class:'paper-item'},details,el('div',{class:'form-actions'},
+      (legacy||unavailable)?null:button(approve,()=>decision('approved'),true),button('Decline',()=>decision('declined')))));
   }
 }
 
@@ -1064,7 +1115,8 @@ async function initializeWorkspace() {
     if(caseRoute){
       try{
         selectedCase=await loadCaseContext(new URLSearchParams(addCaseContext('',caseRoute)));
-        if(view!=='author-update')main.append(el('section',{class:'status-box case-context','aria-label':'Selected Atlas note'},p('Your selected note','small'),el('h2',{},selectedCase.title),selectedCase.problem?p('Problem '+selectedCase.problem+': '+selectedCase.problemTitle):null,p('Contribute a focused analysis, clarification or supporting evidence. This Atlas note is not an assigned review task.'),el('div',{class:'form-actions'},link('Return to this finding',selectedCase.caseUrl),link('Choose a different contribution','/contribute.html'))));
+        if(isHomeAccount&&authorRoute)main.append(el('section',{class:'status-box case-context'},p('Paper for your author update','small'),el('h2',{},selectedCase.title)));
+        else if(!authorRoute)main.append(el('section',{class:'status-box case-context','aria-label':'Selected Atlas note'},p('Your selected note','small'),el('h2',{},selectedCase.title),selectedCase.problem?p('Problem '+selectedCase.problem+': '+selectedCase.problemTitle):null,p('Contribute a focused analysis, clarification or supporting evidence. This Atlas note is not an assigned review task.'),el('div',{class:'form-actions'},link('Return to this finding',selectedCase.caseUrl),link('Choose a different contribution','/contribute.html'))));
       }catch(error){main.append(p(error.message,'form-message error'));}
     }
     if(isHomeAccount){homeAccountPage();}

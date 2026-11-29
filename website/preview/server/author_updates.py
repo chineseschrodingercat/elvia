@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 import browser_reports as reports
+import author_identity as identities
 
 
 def migrate(db):
@@ -23,10 +24,12 @@ def migrate(db):
     db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS author_update_pending
         ON author_updates(case_id,owner) WHERE status='pending'""")
 
+    identities.migrate(db)
+
 
 def latest(db, case_id, owner):
     return db.execute(
-        """SELECT id,statement,version,url,status FROM author_updates
+        """SELECT id,author,statement,version,url,status FROM author_updates
         WHERE case_id=? AND owner=? ORDER BY rowid DESC LIMIT 1""",
         (case_id, owner),
     ).fetchone()
@@ -68,14 +71,49 @@ def submit(db, atlas, user, case_id, data, new_id, now):
             )
         except ValueError:
             valid = False
-        reports.need(valid, "Enter a full http:// or https:// publication link, or leave this field empty.")
+        reports.need(
+            valid,
+            "Enter a full http:// or https:// publication link, or leave this field empty.",
+        )
+    who = identities.identity(db, atlas, context, user)
+    reports.need(
+        who["mode"] in ("matched", "verified"),
+        "Only a listed author can submit a signed update. Use the name-verification option on this paper's form if your name differs.",
+        403,
+    )
+    reports.need(
+        data.get("author", who["author"]) == who["author"],
+        "The signed byline must belong to your own account.",
+        403,
+    )
+    proof = (
+        identities.proof_link(data, required=data.get("identity_source") == "profile")
+        if who["mode"] == "matched"
+        else ""
+    )
     last = latest(db, case_id, user["id"])
+    pending = db.execute(
+        "SELECT * FROM author_identity_checks WHERE case_id=? AND owner=? AND status='pending'",
+        (case_id, user["id"]),
+    ).fetchone()
     same = last and (last["statement"], last["version"], last["url"]) == (
         statement,
         version,
         url,
     )
-    if same and last["status"] in ("pending", "approved"):
+    same_identity = (
+        last
+        and last["author"] == who["author"]
+        and (
+            who["mode"] == "verified"
+            or (
+                pending
+                and pending["update_id"] == last["id"]
+                and pending["proof_url"] == proof
+            )
+        )
+    )
+    if same and same_identity and last["status"] in ("pending", "approved"):
         return 200, dict(last)
     reports.need(
         data.get("previous", "") == (last["id"] if last else ""),
@@ -94,13 +132,30 @@ def submit(db, atlas, user, case_id, data, new_id, now):
             case_id,
             context["title"],
             user["id"],
-            user["name"],
+            who["author"],
             statement,
             version,
             url,
             now,
         ),
     )
+    if pending:
+        db.execute(
+            "UPDATE author_identity_checks SET status='superseded' WHERE id=?",
+            (pending["id"],),
+        )
+    if who["mode"] == "matched":
+        identities.create(
+            db,
+            "id_" + new_id,
+            case_id,
+            user["id"],
+            who["author"],
+            who["email"],
+            proof,
+            new_id,
+            now,
+        )
     return 201, dict(latest(db, case_id, user["id"]))
 
 
@@ -119,15 +174,21 @@ def queue(db):
     return [
         dict(r)
         for r in db.execute("""SELECT a.id,a.case_id,a.title,a.author,a.statement,a.version,a.url,
-        a.created,u.login AS email FROM author_updates a JOIN users u ON u.id=a.owner
+        a.created,u.name AS account_name, v.email,
+        c.proof_url,c.status AS identity_status
+        FROM author_updates a JOIN users u ON u.id=a.owner
+        LEFT JOIN verified_emails v ON v.user_id=a.owner
+        LEFT JOIN author_identity_checks c ON c.owner=a.owner AND c.case_id=a.case_id
+            AND c.author=a.author AND c.email=v.email AND (c.status='verified' OR (c.update_id=a.id AND c.status='pending'))
         WHERE a.status='pending' ORDER BY a.created,a.rowid LIMIT 50""")
     ]
 
 
-def decide(db, update_id, decision, moderator, now):
+def decide(db, atlas, update_id, decision, moderator, now, confirmed):
     reports.need(decision in ("approved", "declined"), "Choose approve or decline.")
     item = db.execute(
-        "SELECT status,case_id FROM author_updates WHERE id=?", (update_id,)
+        "SELECT status,case_id,owner,author FROM author_updates WHERE id=?",
+        (update_id,),
     ).fetchone()
     reports.need(item, "The response could not be found.", 404)
     if item["status"] == decision:
@@ -135,8 +196,34 @@ def decide(db, update_id, decision, moderator, now):
     reports.need(
         item["status"] == "pending", "This response has changed. Reload the queue.", 409
     )
+    reports.need(
+        item["owner"] != moderator,
+        "Another staff member must review your own response.",
+        403,
+    )
+    check = db.execute(
+        "SELECT * FROM author_identity_checks WHERE update_id=? AND status='pending'",
+        (update_id,),
+    ).fetchone()
+    if check:
+        identities.review(db, atlas, check, decision, confirmed, moderator, now)
     edition = None
     if decision == "approved":
+        ctx = reports.atlas_context(atlas, item["case_id"])
+        verified = db.execute(
+            "SELECT 1 FROM author_identity_checks WHERE case_id=? AND owner=? AND author=? AND email=? AND status='verified'",
+            (
+                item["case_id"],
+                item["owner"],
+                item["author"],
+                identities.mailbox(db, item["owner"]),
+            ),
+        ).fetchone()
+        reports.need(
+            verified and item["author"] in identities.byline(atlas, ctx),
+            "The author's identity has not been checked for this byline. The author can resubmit through the case form.",
+            409,
+        )
         edition = db.execute(
             "SELECT COALESCE(MAX(edition),0)+1 FROM author_updates WHERE case_id=?",
             (item["case_id"],),

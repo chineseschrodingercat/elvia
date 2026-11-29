@@ -18,7 +18,7 @@ class SyntheticAtlas:
         record = {
             "case_id": "synthetic-paper", "revision": self.revision,
             "source": {"title": "Synthetic paper", "doi": "10.1234/synthetic", "version": "v1"},
-            "audit": {"venue": "NeurIPS", "landing_url": "https://doi.org/10.1234/synthetic", "outcome": "candidate_issue"},
+            "audit": {"venue": "NeurIPS", "landing_url": "https://doi.org/10.1234/synthetic", "outcome": "candidate_issue", "authors": ["Example Author","Joséphine A. Wang"]},
         }
         if path not in ("data.json", "cases/synthetic-paper.context.json"):
             return None
