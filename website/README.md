@@ -59,7 +59,7 @@ Institutional email registration, password recovery, explicitly linked staff Goo
 sign-in, session/CSRF/ownership checks, and role isolation are implemented. The
 owner's verified alias and original maintainer login resolve to one account;
 retired identities cannot authenticate separately or count as an independent
-reviewer. Preserve all 32 application tables, the SQLite sequence and the existing
+reviewer. Preserve all application tables, including author updates, the SQLite sequence and the existing
 verification/HMAC key when transferring state. Existing sessions and pending
 authentication challenges expire during an actual relocation; durable budgets
 and locks do not.
