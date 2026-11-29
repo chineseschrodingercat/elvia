@@ -735,6 +735,64 @@ function decisionForm(item) {
   return form;
 }
 
+async function authorUpdatePage() {
+  title('Submit an author update',selectedCase?.title);
+  if(!selectedCase){
+    main.append(p('Choose a paper in the Atlas to respond to its analysis.'),link('Find your paper','/atlas/'));
+    return;
+  }
+  main.append(p('Your signed statement will appear alongside this analysis after approval. You can return to this form to add a link later.'));
+  if(!session.user){
+    main.append(el('div',{class:'form-actions'},link('Sign in',authHref('login'),'button button-primary'),link('Register with your institutional email',authHref('register'),'button button-secondary')));
+    return;
+  }
+  const path='/author-updates/'+selectedCase.caseId;
+  const {latest}=await api(path+'/mine');
+  if(latest){
+    const states={pending:'Awaiting approval',approved:'Published',declined:'Declined'};
+    main.append(p('Your latest submission: '+states[latest.status]+'.','status-box'));
+  }
+  const form=el('form',{class:'auth-form form-grid'},
+    field('statement','Public statement','textarea',latest?.statement||'','Up to 3,500 characters.',true),
+    field('version','Manuscript version','text',latest?.version||'','For example, v3, revised manuscript, or version of record.'),
+    field('url','Public paper or correction link','url',latest?.url||'','Link to a publisher page, DOI, preprint, or institutional repository.'),
+    check('consent','I am an author of this paper and agree to publish this statement under my name, '+session.user.name+'.',false,true),
+    el('div',{class:'form-actions full'},el('button',{type:'submit',class:'button button-primary'},'Submit for approval'),link('View case',selectedCase.caseUrl)));
+  form.elements.statement.maxLength=3500;
+  form.elements.statement.rows=6;
+  form.elements.version.maxLength=80;
+  form.elements.url.maxLength=1500;
+  trackDirty(form);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const data={...formData(form),consent:form.elements.consent.checked,previous:latest?.id||''};
+    act(async()=>{
+      await api(path,'POST',data);
+      navigate(href('view=author-update'));
+    });
+  });
+  main.append(form);
+}
+
+async function authorUpdateQueue() {
+  const {pending}=await api('/admin/author-updates');
+  if(!pending.length){main.append(p('No author updates awaiting approval.'));return;}
+  for(const row of pending){
+    const section=el('article',{class:'paper-item'},el('div',{},
+      el('h2',{},link(row.title,'/atlas/cases/'+row.case_id+'.html')),
+      p(row.author+' · '+row.email+' · '+fmt(row.created),'small'),
+      p(row.statement,'author-statement'),
+      row.version?p('Manuscript version: '+row.version):null,
+      row.url?el('a',{href:row.url,target:'_blank',rel:'noopener noreferrer'},row.url):null));
+    const decision=(value)=>act(async()=>{
+      await api('/admin/author-updates/'+row.id,'POST',{decision:value});
+      navigate(href('view=maintainer&tab=author-updates',false));
+    });
+    section.append(el('div',{class:'form-actions'},button('Approve and publish',()=>decision('approved'),true),button('Decline',()=>decision('declined'))));
+    main.append(section);
+  }
+}
+
 async function adminPage() {
   if(gate())return;
   if(!isStaff())throw new Error('Sign in with an admin or maintainer account to open this page.');
@@ -742,7 +800,8 @@ async function adminPage() {
   title('Keep the work moving.','Review applications and submissions. Ask for a focused revision when something is missing, and accept work that another reader can inspect.');
   const tab=params.get('tab')||'applications';
   main.append(p(session.user.role==='maintainer'?'Manage admins and contributors, review submissions and record final decisions. Other maintainers’ accounts and unsubmitted drafts remain separate.':'Review applications and submissions, add ordinary revisions and manage contributor accounts. Daily contribution limits do not apply. Final decisions and role assignments belong to maintainers.','small boundary-note'));
-  main.append(el('nav',{class:'queue-tabs','aria-label':'Management queues'},link(`Applications (${queue.applications.filter(a=>['pending','under_review'].includes(a.status)).length} pending)`,href('view=maintainer&tab=applications'),tab==='applications'?'active':''),link(`All work (${queue.contributions.filter(c=>c.status==='submitted').length} submitted)`,href('view=maintainer&tab=submissions'),tab==='submissions'?'active':''),session.user.role==='maintainer'?link(`Amendments (${queue.amendments.filter(a=>a.status==='pending').length} pending)`,href('view=maintainer&tab=amendments'),tab==='amendments'?'active':''):null,link('Accounts',href('view=accounts'))));
+  main.append(el('nav',{class:'queue-tabs','aria-label':'Management queues'},link(`Applications (${queue.applications.filter(a=>['pending','under_review'].includes(a.status)).length} pending)`,href('view=maintainer&tab=applications'),tab==='applications'?'active':''),link(`All work (${queue.contributions.filter(c=>c.status==='submitted').length} submitted)`,href('view=maintainer&tab=submissions'),tab==='submissions'?'active':''),session.user.role==='maintainer'?link(`Amendments (${queue.amendments.filter(a=>a.status==='pending').length} pending)`,href('view=maintainer&tab=amendments'),tab==='amendments'?'active':''):null,link('Author updates ('+(queue.author_updates_pending||0)+' pending)',href('view=maintainer&tab=author-updates'),tab==='author-updates'?'active':''),link('Accounts',href('view=accounts'))));
+  if(tab==='author-updates'){await authorUpdateQueue();return;}
   if(tab==='amendments'){amendmentQueue(queue.amendments);return;}
   if(tab==='applications'){
     if(!queue.applications.length)main.append(el('section',{class:'empty-state'},el('h2',{},'No applications yet.'),p('A researcher creates a reviewer account and applies from the contribution page. Their background and contact details will appear here.')));
@@ -1005,7 +1064,7 @@ async function initializeWorkspace() {
     if(caseRoute){
       try{
         selectedCase=await loadCaseContext(new URLSearchParams(addCaseContext('',caseRoute)));
-        main.append(el('section',{class:'status-box case-context','aria-label':'Selected Atlas note'},p('Your selected note','small'),el('h2',{},selectedCase.title),selectedCase.problem?p('Problem '+selectedCase.problem+': '+selectedCase.problemTitle):null,p('Contribute a focused analysis, clarification or supporting evidence. This Atlas note is not an assigned review task.'),el('div',{class:'form-actions'},link('Return to this finding',selectedCase.caseUrl),link('Choose a different contribution','/contribute.html'))));
+        if(view!=='author-update')main.append(el('section',{class:'status-box case-context','aria-label':'Selected Atlas note'},p('Your selected note','small'),el('h2',{},selectedCase.title),selectedCase.problem?p('Problem '+selectedCase.problem+': '+selectedCase.problemTitle):null,p('Contribute a focused analysis, clarification or supporting evidence. This Atlas note is not an assigned review task.'),el('div',{class:'form-actions'},link('Return to this finding',selectedCase.caseUrl),link('Choose a different contribution','/contribute.html'))));
       }catch(error){main.append(p(error.message,'form-message error'));}
     }
     if(isHomeAccount){homeAccountPage();}
@@ -1027,6 +1086,7 @@ async function initializeWorkspace() {
         else if(view==='contributors')await contributorsPage();
         else if(view==='finals')await finalsPage();
         else if(view==='account')await accountPage();
+        else if(view==='author-update')await authorUpdatePage();
         else if(view==='compose')await composePage();
         else await homePage();
       }

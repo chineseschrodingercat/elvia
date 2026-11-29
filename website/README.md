@@ -38,6 +38,10 @@ migration on a separate restored copy. Confirm that the previous 27 application
 tables plus SQLite sequence retain identical rows, protected settings/keys retain
 their hashes, and the resulting 31 application tables pass integrity checks.
 
+## Signed author updates
+
+Each canonical case page links to its own signed author response form. Verified contributors may submit text and an optional public manuscript link independently of report reservations. The Author updates tab in the management workspace publishes a response upon approval. A new operational table stores submissions, moderation decisions and public update numbers. Back up and restore it with the existing workspace database. Formal scientific revision and review remain governed by the record protocol.
+
 ## Current authentication
 
 Registration opens contribution choices; reviewer access has a separate
@@ -55,7 +59,7 @@ Institutional email registration, password recovery, explicitly linked staff Goo
 sign-in, session/CSRF/ownership checks, and role isolation are implemented. The
 owner's verified alias and original maintainer login resolve to one account;
 retired identities cannot authenticate separately or count as an independent
-reviewer. Preserve all 32 application tables, the SQLite sequence and the existing
+reviewer. Preserve all application tables, including author updates, the SQLite sequence and the existing
 verification/HMAC key when transferring state. Existing sessions and pending
 authentication challenges expire during an actual relocation; durable budgets
 and locks do not.

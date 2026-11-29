@@ -34,6 +34,7 @@ from google_login import GoogleLogin, GoogleLoginError, POLICY_VERSION
 from email_access import EmailAccess, MailError, eligible_email, normalize_email
 from atlas_static import AtlasStatic
 import browser_reports as reports
+import author_updates
 import file_reports as uploads
 import application_workflow as applications
 from institution_search import InstitutionSearch
@@ -272,6 +273,7 @@ def initialize(data_dir, bootstrap_password=None, *, seed_demo=True, atlas=None)
         initialize_owner_identity(db)
         applications.migrate(db)
         reports.migrate(db, atlas)
+        author_updates.migrate(db)
         if not db.execute("SELECT 1 FROM users WHERE role='maintainer'").fetchone():
             password = bootstrap_password or generated_password()
             db.execute("INSERT INTO users VALUES(?,?,?,?,?,?,?)", (uid("u"), "minhao", "Minhao Liu", "maintainer", password_hash(password), 1, stamp()))
@@ -636,6 +638,16 @@ class Handler(BaseHTTPRequestHandler):
                 query = parse_qs(urlsplit(self.path).query).get('q', [''])[0]
                 require(len(query) <= 150, 'Use a shorter institution search.')
                 return 200, self.server.institutions.search(query)
+            update_path = re.fullmatch(r"/api/author-updates/([-a-z0-9_]{1,160})(/mine)?",path)
+            if update_path:
+                if update_path[2]:
+                    self.auth(user)
+                    row=author_updates.latest(db,update_path[1],user["id"])
+                    return 200, {"latest":dict(row) if row else None}
+                return 200, {"updates":author_updates.public_rows(db,update_path[1])}
+            if path == "/api/admin/author-updates":
+                self.auth(user,admin=True)
+                return 200, {"pending":author_updates.queue(db)}
             if path == "/api/paper-availability":
                 return 200, {"papers": {r["case_id"]: reports.availability(db, reports.record_keys(r)[0]) for r in reports.atlas_records(self.server.atlas) if reports.record_keys(r)}}
             match = re.fullmatch(r"/api/papers/([-a-z0-9_]{1,160})", path)
@@ -670,6 +682,7 @@ class Handler(BaseHTTPRequestHandler):
                 apps=[a for a in apps if can_manage_account(user,db.execute('SELECT id,role FROM users WHERE id=?',(a['user_id'],)).fetchone())]
                 items = [self.item_json(db, i) for i in db.execute("SELECT * FROM contributions ORDER BY CASE status WHEN 'submitted' THEN 0 ELSE 1 END,updated DESC") if can_view_work(db,user,i)]
                 return 200, {"applications": apps, "contributions": items,
+                             "author_updates_pending":db.execute("SELECT COUNT(*) FROM author_updates WHERE status='pending'").fetchone()[0],
                              "amendments": [self.amendment_json(db, r) for r in db.execute("SELECT * FROM amendments ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,created DESC")] if user['role']=='maintainer' else []}
             if path == '/api/admin/accounts':return 200,self.accounts_json(db,user)
             if path == "/api/finals":
@@ -810,6 +823,17 @@ class Handler(BaseHTTPRequestHandler):
             return 201, self.session(db, row)
         require(user is not None, "Sign in to continue.", 401)
         require(session and hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), session["csrf"]), "Your sign-in token changed. Reload this page and try again.", 403)
+        update_path = re.fullmatch(r"/api/author-updates/([-a-z0-9_]{1,160})",path)
+        if method == "POST" and update_path:
+            self.auth(user,db=db)
+            self.rate_limit("author-update:"+user["id"],30)
+            return author_updates.submit(db,self.server.atlas,user,update_path[1],self.body(),uid("au"),stamp())
+        decision_path = re.fullmatch(r"/api/admin/author-updates/(au_[a-z0-9]+)",path)
+        if method == "POST" and decision_path:
+            self.auth(user,admin=True)
+            data=self.body()
+            author_updates.decide(db,decision_path[1],data.get("decision"),user["id"],stamp())
+            return 200, {"status":data["decision"]}
         if path=='/api/admin/roles' and method=='POST':
             self.auth(user,maintainer=True)
             data=self.body();self.rate_limit('role-assignment:'+user['id'],30)

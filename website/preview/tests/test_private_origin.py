@@ -269,13 +269,15 @@ class PrivateOriginHTTP(unittest.TestCase):
             db.execute('INSERT INTO password_reset_tokens VALUES(?,?,?,?,?,?,0,1)',
                        (digest, account, 'member@example.edu', 'legacy-binding', time.time(), time.time()+900))
             before = tuple(db.execute('SELECT password,role FROM users WHERE id=?', (account,)).fetchone())
-            tables = db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchone()[0]
+            table_query="SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            tables=[r[0] for r in db.execute(table_query)]
         for client in (self.private, self.local):
             self.assertEqual(client.call('POST', '/api/auth/password-reset/complete', {
                 'token': token, 'newpassword': PASSWORD+' replacement'})[0], 400)
         with connect(self.server.db_path) as db:
             self.assertEqual(tuple(db.execute('SELECT password,role FROM users WHERE id=?', (account,)).fetchone()), before)
-            self.assertEqual(tables, 32)
+            self.assertEqual([r[0] for r in db.execute(table_query)],tables)
+            self.assertIn('author_updates',tables)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('abuse_requests','abuse_mail_reservations')").fetchone()[0],2)
 
     def test_private_origin_must_be_explicitly_enabled(self):

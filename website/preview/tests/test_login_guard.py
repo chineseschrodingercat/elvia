@@ -146,6 +146,9 @@ class LoginLockHTTP(unittest.TestCase):
         guest=base.Client(self.base)
         for _ in range(10):guest.call('POST','/api/auth/login',{'login':'minhao','password':'wrong'})
         self.server.shutdown();self.server.server_close();self.thread.join()
+        table_query="SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        with connect(self.server.db_path) as original:
+            expected_tables=[r[0] for r in original.execute(table_query)]
         with tempfile.TemporaryDirectory() as destination:
             snapshot=Path(destination)/'snapshot';restored=Path(destination)/'restored'
             self.assertTrue(backup.snapshot(Path(self.tmp.name),snapshot,True)['verified'])
@@ -154,7 +157,8 @@ class LoginLockHTTP(unittest.TestCase):
             with connect(restored/'elvia.sqlite3') as db:
                 db.execute('BEGIN IMMEDIATE')
                 self.assertTrue(guard.state(db,'127.0.0.1',time.time())['locked'])
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchone()[0],32)
+                self.assertEqual([r[0] for r in db.execute(table_query)],expected_tables)
+                self.assertIn('author_updates',expected_tables)
 
 
 class PrivateLoginSource(unittest.TestCase):
