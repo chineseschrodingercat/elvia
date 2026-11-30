@@ -39,7 +39,13 @@ def date(value):
     return datetime.fromisoformat(value).strftime("%b %d, %Y").replace(" 0", " ")
 
 
-def page(title, body, env, *, mode="", science=False, notice=""):
+def page(title, body, env, *, mode="", science=False, notice="", title_math=False):
+    math_css = ""
+    if title_math:
+        stylesheet = (
+            env.title_css_url if env.role == "public" else "/assets/katex/katex.min.css"
+        )
+        math_css = f'<link rel="stylesheet" href="{e(stylesheet)}">'
     if env.role == "public":
         script = (
             f'<script defer src="{asset_url("reading.js")}"></script>'
@@ -49,7 +55,7 @@ def page(title, body, env, *, mode="", science=False, notice=""):
         return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} · ELVIA Evidence Atlas</title>{env.metadata}
-<link rel="stylesheet" href="{asset_url("archive.css")}">{script}</head>
+{math_css}<link rel="stylesheet" href="{asset_url("archive.css")}">{script}</head>
 <body class="paper"><a class="skip" href="#content">Skip to content</a>
 <header class="mast"><div><a class="wordmark" href="/">ELVIA</a>
 <nav aria-label="Main navigation"><a href="/atlas/">Evidence Atlas</a>
@@ -84,7 +90,7 @@ def page(title, body, env, *, mode="", science=False, notice=""):
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{e(title)} · ELVIA</title>
-<link rel="stylesheet" href="{asset_url("archive.css")}">
+{math_css}<link rel="stylesheet" href="{asset_url("archive.css")}">
 {scripts}</head><body{body_class}>
 <a class="skip" href="#content">Skip to content</a><header class="mast"><div>
 {link("ELVIA", url(ports["reader"], "/browse"), "wordmark")}
@@ -257,9 +263,12 @@ def papers(atlas, env, db=None):
             label += f" · {n} {noun}"
         audit = record["audit"]
         venue = f"{audit['venue']} {audit['year']}"
+        heading = science.title_html(
+            record["source"]["title"], atlas.papers[cid, revision]["notation"]
+        )
         body += (
             f'<article class="index-entry"><p>{e(venue)}'
-            f" · {label}</p><h3>{link(record['source']['title'], case_url(cid))}</h3>"
+            f' · {label}</p><h3><a href="{e(case_url(cid))}">{heading}</a></h3>'
         )
         if entries:
             href = case_url(cid, f"v{revision}") + f"#problem-{entries[0][0]}-evidence"
@@ -269,7 +278,13 @@ def papers(atlas, env, db=None):
                 "first-proof",
             )
         body += "</article>"
-    return page("Paper previews", body, env, mode="paper")
+    return page(
+        "Paper previews",
+        body,
+        env,
+        mode="paper",
+        title_math='<span class="katex">' in body,
+    )
 
 
 def reader(db, atlas, cid, requested, env):
@@ -281,6 +296,13 @@ def reader(db, atlas, cid, requested, env):
     audit = record["audit"]
     real = (cid, record["revision"]) in atlas.papers
     title = record["source"]["title"]
+    heading = (
+        record.get("title_html", e(title))
+        if public
+        else science.title_html(
+            title, atlas.papers.get((cid, record["revision"]), {}).get("notation", [])
+        )
+    )
     venue = f"{audit['venue']} {audit['year']}" if real else "Synthetic example"
     if view == "author":
         rating = response["assessment"]
@@ -294,7 +316,7 @@ def reader(db, atlas, cid, requested, env):
         "</span></div>"
     )
     header += (
-        f'<h1>{e(title)}</h1><p class="byline">{e(", ".join(audit["authors"]))}</p>'
+        f'<h1>{heading}</h1><p class="byline">{e(", ".join(audit["authors"]))}</p>'
     )
     if view == "author":
         if response["url"]:
@@ -370,6 +392,7 @@ def reader(db, atlas, cid, requested, env):
         env,
         science=real and view != "author",
         mode="paper",
+        title_math='<span class="katex">' in heading,
     )
 
 

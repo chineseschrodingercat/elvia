@@ -8,6 +8,7 @@ import re
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from html import escape
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +17,7 @@ from elvia.math_presentation import prepare_presentation
 from elvia.reader import prepare_reader
 from elvia.site import _public
 from elvia.statement_catalog import prepare_statement_notes
-from website.archive_preview import views
+from website.archive_preview import science, views
 from website.archive_preview.workflow import ROOT
 
 
@@ -26,6 +27,21 @@ def pack(value):
         compresslevel=6,
         mtime=0,
     )
+
+
+def externalize_title_styles(heading):
+    # The production CSP permits same-origin stylesheets, not inline styles.
+    rules = {}
+
+    def layout(match):
+        declarations = match[1]
+        if not re.fullmatch(r"[-a-zA-Z0-9:;.,#%() +]+", declarations):
+            raise ValueError("Invalid KaTeX layout declarations")
+        key = hashlib.sha256(declarations.encode()).hexdigest()[:16]
+        rules[key] = declarations
+        return f' data-katex-layout="{key}"'
+
+    return re.sub(r' style="([^"]+)"', layout, heading), rules
 
 
 def build_one(args):
@@ -70,7 +86,13 @@ def build_one(args):
         },
         "concern": {"severity": record["concern"]["severity"]},
     }
-    return (cid, rev, pack(summary), pack(html), pack([record, note, reader]), meta)
+    title = record["source"]["title"]
+    heading = science.title_html(title, paper["notation"])
+    rules = {}
+    if heading != escape(title):
+        summary["title_html"], rules = externalize_title_styles(heading)
+    row = (cid, rev, pack(summary), pack(html), pack([record, note, reader]), meta)
+    return row, rules
 
 
 def main():
@@ -99,6 +121,7 @@ def main():
             "source BLOB,meta TEXT,PRIMARY KEY(cid,rev))"
         )
         db.execute("CREATE TABLE release(manifest TEXT NOT NULL)")
+        db.execute("CREATE TABLE title_styles(css TEXT NOT NULL)")
         db.execute(
             "INSERT INTO release VALUES(?)",
             (
@@ -108,6 +131,7 @@ def main():
             ),
         )
         found = set()
+        layout = {}
         for folder in sorted((ROOT / "studies").iterdir()):
             if not (folder / "records").is_dir():
                 continue
@@ -130,10 +154,15 @@ def main():
                 if record["case_id"] in wanted:
                     found.add(record["case_id"])
                     jobs.append((record, folder, catalogs, atlas))
-            db.executemany(
-                "INSERT INTO pages VALUES(?,?,?,?,?,?)", pool.map(build_one, jobs)
-            )
+            for row, rules in pool.map(build_one, jobs):
+                db.execute("INSERT INTO pages VALUES(?,?,?,?,?,?)", row)
+                layout.update(rules)
             print(folder.name, len(jobs), flush=True)
+        css = "\n".join(
+            f'.paper .katex [data-katex-layout="{key}"]{{{layout[key]}}}'
+            for key in sorted(layout)
+        )
+        db.execute("INSERT INTO title_styles VALUES(?)", (css,))
         if (
             found != wanted
             or db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"

@@ -1,11 +1,16 @@
 """The archive reader keeps original scientific material usable on first paint."""
 
+import gzip
+import json
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from . import views
+from website.build_archive_reader import build_one
+
+from . import science, views
 from . import workflow as flow
 
 
@@ -13,6 +18,62 @@ class PublishedPapers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.atlas = flow.Catalog()
+
+    def test_published_heading_uses_the_atlas_title_notation(self):
+        cid = "math2025-0391"
+        folder = flow.ROOT / "studies/math2025"
+        record = json.loads((folder / "records" / f"{cid}.r1.json").read_bytes())
+        catalogs = {
+            key: json.loads((folder / f"{key}.json").read_bytes())
+            for key in (
+                "case-notes",
+                "reader-catalog",
+                "statement-presentations",
+                "math-notation",
+            )
+        }
+        static = SimpleNamespace(read=lambda path: (b"<head></head>",))
+        (_, rev, summary, body, _, _), rules = build_one(
+            (record, folder, catalogs, static)
+        )
+        summary = json.loads(gzip.decompress(summary))
+        papers = {(cid, rev): {"html": json.loads(gzip.decompress(body))}}
+        atlas = SimpleNamespace(versions={cid: {rev: summary}}, papers=papers)
+        env = SimpleNamespace(
+            role="public",
+            publication=None,
+            metadata="",
+            title_css_url="/assets/title-math.css?v=test",
+        )
+        html = views.reader(None, atlas, cid, "", env)
+        heading = ET.fromstring(
+            "<h1>" + html.split("<h1>")[1].split("</h1>")[0] + "</h1>"
+        )
+        power = heading.find(".//{*}msup")
+        self.assertIsNotNone(power)
+        self.assertEqual("".join(power[1].itertext()), "p,q")
+        self.assertEqual(heading.findtext(".//{*}annotation"), r"\mathbb{H}^{p,q}")
+        self.assertIsNotNone(heading.find('.//span[@class="katex-html"]'))
+        self.assertTrue(
+            any(
+                "mathbb" in node.get("class", "").split()
+                for node in heading.iter("span")
+            )
+        )
+        self.assertIn(env.title_css_url, html)
+        self.assertTrue(rules)
+        self.assertNotIn(" style=", summary["title_html"])
+        for node in heading.iter():
+            if "data-katex-layout" in node.attrib:
+                self.assertIn(node.get("data-katex-layout"), rules)
+        self.assertIn("-Convex Cocompactness", "".join(heading.itertext()))
+        self.assertEqual(summary["source"]["title"], record["source"]["title"])
+
+    def test_plain_title_with_currency_and_markup_is_literal_text(self):
+        self.assertEqual(
+            science.title_html("Earn $1 Million <A&B>", []),
+            "Earn $1 Million &lt;A&amp;B&gt;",
+        )
 
     def test_three_collections_with_version_bound_problems(self):
         self.assertGreaterEqual(len(self.atlas.papers), 4)

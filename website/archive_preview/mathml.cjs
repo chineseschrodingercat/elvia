@@ -37,12 +37,12 @@ const document = {
   createTextNode: escape,
   createElement: tag => new Element(tag),
 };
+const {nodes, replacements, output = "mathml"} = JSON.parse(fs.readFileSync(0, "utf8"));
 const renderer = {
   render(tex, node, options) {
-    node.replaceChildren(katex.renderToString(tex, {...options, output: "mathml"}));
+    node.replaceChildren(katex.renderToString(tex, {...options, output}));
   },
 };
-const {nodes, replacements} = JSON.parse(fs.readFileSync(0, "utf8"));
 const result = nodes.map(([source, scientificNumbers]) => {
   const node = new Element();
   math.renderInto(node, source, {renderer, replacements, scientificNumbers});

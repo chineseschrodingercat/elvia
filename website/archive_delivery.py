@@ -39,6 +39,14 @@ class ArchiveReader:
         with closing(sqlite3.connect(self.uri, uri=True)) as db:
             manifest = db.execute("SELECT manifest FROM release").fetchone()[0]
             ids = {r[0] for r in db.execute("SELECT DISTINCT cid FROM pages")}
+            has_styles = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='title_styles'"
+            ).fetchone()
+            layout = (
+                db.execute("SELECT css FROM title_styles").fetchone()[0]
+                if has_styles
+                else ""
+            )
         expected = hashlib.sha256(
             (atlas.root / "integration-files.json").read_bytes()
         ).hexdigest()
@@ -47,9 +55,35 @@ class ArchiveReader:
         }
         if manifest != expected or not ids or cases != ids:
             raise ValueError("The reader and published Atlas manifests differ.")
+        self.title_css_url = "/atlas/vendor/katex/katex.min.css"
+        self.title_css = {}
+        if layout:
+            base, _, _ = atlas.read("vendor/katex/katex.min.css")
+            css = (
+                base.replace(b"url(fonts/", b"url(/atlas/vendor/katex/fonts/")
+                + b"\n"
+                + layout.encode()
+            )
+            self.title_css = {False: css, True: gzip.compress(css, mtime=0)}
+            self.title_css_url = (
+                "/assets/title-math.css?v=" + hashlib.sha256(css).hexdigest()[:16]
+            )
 
     def serve(self, handler, path):
         compressed = accepts_gzip(handler.headers.get("Accept-Encoding", ""))
+        if path == "/assets/title-math.css" and self.title_css:
+            headers = {
+                "Vary": "Accept-Encoding",
+                "Cache-Control": "public, max-age=31536000, immutable"
+                if handler.path == self.title_css_url
+                else "no-cache",
+            }
+            if compressed:
+                headers["Content-Encoding"] = "gzip"
+            handler.send(
+                200, self.title_css[compressed], "text/css; charset=utf-8", headers
+            )
+            return True
         name = path.removeprefix("/assets/")
         if path.startswith("/assets/") and name in ASSETS:
             headers = {
@@ -71,7 +105,9 @@ class ArchiveReader:
             return False
         cid = (article or export)[1]
         env = SimpleNamespace(
-            role="public", metadata='<meta name="robots" content="noindex,follow">'
+            role="public",
+            metadata='<meta name="robots" content="noindex,follow">',
+            title_css_url=self.title_css_url,
         )
         with closing(sqlite3.connect(self.uri, uri=True)) as db:
             if article:
