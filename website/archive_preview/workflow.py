@@ -7,6 +7,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from elvia.case_notes import prepare_case_notes
+from elvia.math_presentation import prepare_presentation
+from elvia.reader import prepare_reader
+from elvia.statement_catalog import prepare_statement_notes
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -38,19 +41,55 @@ def select_view(numbers, has_author, requested):
 
 class Catalog:
     def __init__(self):
-        folder = ROOT / "studies" / "neurips2025" / "records"
-        records = [
-            json.loads(p.read_bytes()) for p in folder.glob(DELIANG + ".r*.json")
-        ]
-        self.versions = {DELIANG: {r["revision"]: r for r in records}}
-        catalog = json.loads((folder.parent / "case-notes.json").read_bytes())
-        self.reader = json.loads((folder.parent / "reader-catalog.json").read_bytes())[
-            "cases"
-        ][DELIANG]
-        self.notes = {
-            r["revision"]: prepare_case_notes([r], catalog=catalog).get(DELIANG, {})
-            for r in records
+        self.versions = {}
+        self.papers = {}
+        collections = {
+            "neurips2025": [
+                DELIANG,
+                "neurips2025-0154-semantic-and-visual-crop-guided-diffusion-models-for-heterogene",
+            ],
+            "math2025": ["math2025-0003"],
+            "icml2025": [
+                "icml2025-0006-position-solve-layerwise-linear-models-first-to-understand-neural",
+                "icml2025-0152-dynamical-phases-of-short-term-memory-mechanisms-in-rnns",
+                "icml2025-0005-position-we-need-responsible-application-driven-rad-ai-research",
+            ],
         }
+        for collection, cases in collections.items():
+            folder = ROOT / "studies" / collection
+            catalogs = {}
+            for name in (
+                "case-notes",
+                "reader-catalog",
+                "math-notation",
+                "statement-presentations",
+            ):
+                path = folder / (name + ".json")
+                catalogs[name] = (
+                    json.loads(path.read_bytes()) if path.is_file() else None
+                )
+            for cid in cases:
+                versions = {}
+                for path in sorted((folder / "records").glob(cid + ".r*.json")):
+                    record = json.loads(path.read_bytes())
+                    rev = record["revision"]
+                    notes = prepare_case_notes([record], catalog=catalogs["case-notes"])
+                    notes = prepare_statement_notes(
+                        [record], notes, catalogs["statement-presentations"]
+                    )
+                    reader = prepare_reader([record], catalogs["reader-catalog"])
+                    notation = prepare_presentation(
+                        [record], catalog=catalogs["math-notation"]
+                    )
+                    self.papers[cid, rev] = {
+                        "reader": reader.get(cid, {}),
+                        "note": notes.get(cid, {}),
+                        "notation": notation.get(cid, {}).get("replacements", []),
+                    }
+                    versions[rev] = record
+                if not versions:
+                    raise ValueError(f"Missing published preview case {cid}")
+                self.versions[cid] = versions
         for cid, title, summaries in [
             (
                 MULTI,

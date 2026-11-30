@@ -1,10 +1,15 @@
 """Run four loopback-only preview roles with a shared, isolated demo database."""
 
 import argparse
+import gzip
 import mimetypes
 import re
 import secrets
+import sqlite3
 import threading
+from contextlib import closing, contextmanager
+from functools import lru_cache
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,18 +19,74 @@ from . import views
 from . import workflow as f
 
 
+@contextmanager
+def reader_database(path):
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        yield db
+
+
+def accepts_gzip(header):
+    qualities = {}
+    for item in header.lower().split(","):
+        coding, _, parameter = item.strip().partition(";")
+        try:
+            qualities[coding] = (
+                float(parameter.strip().removeprefix("q=")) if parameter else 1
+            )
+        except ValueError:
+            qualities[coding] = 0
+    return qualities.get("gzip", qualities.get("*", 0)) > 0
+
+
+@lru_cache(maxsize=64)
+def static_representation(file, compressed):
+    data = file.read_bytes()
+    etag = 'W/"' + sha256(data).hexdigest() + '"'
+    if compressed:
+        data = gzip.compress(data, compresslevel=5, mtime=0)
+    return data, etag
+
+
 class Handler(BaseHTTPRequestHandler):
     @property
     def env(self):
         return self.server.env
 
-    def reply(self, status, data, kind="text/html; charset=utf-8", location=""):
+    def reply(
+        self,
+        status,
+        data,
+        kind="text/html; charset=utf-8",
+        location="",
+        *,
+        cache_policy="no-store",
+        headers=None,
+    ):
         if isinstance(data, str):
             data = data.encode()
+        headers = dict(headers or {})
+        route = urlsplit(self.path).path
+        public_html = (
+            status == 200
+            and self.command == "GET"
+            and (
+                route.startswith(("/atlas/cases/", "/paper-text/"))
+                or route == "/papers"
+            )
+        )
+        if public_html:
+            headers["Vary"] = "Accept-Encoding"
+            if accepts_gzip(self.headers.get("Accept-Encoding", "")):
+                data = gzip.compress(data, compresslevel=5, mtime=0)
+                headers["Content-Encoding"] = "gzip"
         self.send_response(status)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        if status != 304:
+            self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache_policy)
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header(
@@ -64,7 +125,12 @@ class Handler(BaseHTTPRequestHandler):
     def asset(self, path):
         name = path.removeprefix("/assets/")
         root = f.ROOT / "src" / "elvia" / "web"
-        if name in ("archive.css", "evidence-bookmark.js"):
+        if name in (
+            "archive.css",
+            "evidence-bookmark.js",
+            "reading.js",
+            "copy-text.js",
+        ):
             file = f.HERE / name
         elif name in (
             "math.js",
@@ -80,11 +146,28 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise f.reports.ReportError("Asset not found.", 404)
         f.need(file.is_file(), "Asset not found.", 404)
-        self.reply(
-            200,
-            file.read_bytes(),
-            mimetypes.guess_type(file.name)[0] or "application/octet-stream",
+        compressible = file.suffix in (".css", ".js")
+        compressed = compressible and accepts_gzip(
+            self.headers.get("Accept-Encoding", "")
         )
+        data, etag = static_representation(file, compressed)
+        versioned = (
+            self.path == views.asset_url(name) if file.parent == f.HERE else False
+        )
+        cache_policy = (
+            "public, max-age=31536000, immutable" if versioned else "public, no-cache"
+        )
+        headers = {"ETag": etag}
+        if compressible:
+            headers["Vary"] = "Accept-Encoding"
+        if compressed:
+            headers["Content-Encoding"] = "gzip"
+        kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        if etag in self.headers.get("If-None-Match", "").split(", "):
+            return self.reply(
+                304, b"", kind, cache_policy=cache_policy, headers=headers
+            )
+        self.reply(200, data, kind, cache_policy=cache_policy, headers=headers)
 
     def actor(self, db):
         role = self.env.role
@@ -104,8 +187,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.asset(path)
             if path == "/favicon.ico":
                 return self.reply(204, b"")
-            with f.service.connect(env.db_path) as db:
+            with reader_database(env.db_path) as db:
                 if path == "/":
+                    if env.reader_only:
+                        return self.reply(303, "", location="/papers")
                     home = {"reader": views.case_url(f.DELIANG), "staff": "/admin"}.get(
                         env.role, "/account"
                     )
@@ -131,7 +216,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(
                         303, "", location=views.url(account_port, "/account")
                     )
-                if path in ("/browse", "/preview"):
+                if path == "/papers":
+                    html = views.papers(env.atlas, env, db)
+                elif match := re.fullmatch(
+                    r"/paper-text/([-a-z0-9]+)/v([1-9][0-9]{0,4})(?:/p([1-9][0-9]{0,3}))?/([a-z-]+)",
+                    path,
+                ):
+                    html = views.paper_export(
+                        env.atlas,
+                        match[1],
+                        int(match[2]),
+                        int(match[3]) if match[3] else None,
+                        match[4],
+                        env,
+                    )
+                elif path in ("/browse", "/preview"):
                     html = views.menu(env.atlas, env, browse=path == "/browse")
                 elif match := re.fullmatch(r"/atlas/cases/([-a-z0-9]+)\.html", path):
                     cid = match[1]
@@ -173,6 +272,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         try:
             host = self.check_host()
+            f.need(
+                not self.env.reader_only,
+                "Use the author or administrator workspace.",
+                403,
+            )
             f.need(
                 self.headers.get("Origin") == "http://" + host,
                 "Open the form in the local preview.",
@@ -244,17 +348,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8874)
+    parser.add_argument(
+        "--reader-port",
+        type=int,
+        help="Read an existing demo database and link to its existing workspaces.",
+    )
     args = parser.parse_args()
     roles = ("reader", "author", "staff", "example")
     ports = {role: args.port + i for i, role in enumerate(roles)}
     atlas = f.Catalog()
-    path = f.initialize(args.data, atlas)
+    for cid, revision in atlas.papers:
+        views.analysis(atlas, atlas.versions[cid][revision])
+    if args.reader_port:
+        path = args.data / "elvia.sqlite3"
+        if not (args.data / "archive-preview-v1").is_file() or not path.is_file():
+            parser.error("Choose an existing local archive preview database.")
+        ports["reader"] = args.reader_port
+        listeners = {"reader": args.reader_port}
+    else:
+        path = f.initialize(args.data, atlas)
+        listeners = ports
     servers = []
     try:
-        for role, port in ports.items():
+        for role, port in listeners.items():
             server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
             server.env = SimpleNamespace(
                 role=role,
+                reader_only=bool(args.reader_port),
                 ports=ports,
                 db_path=path,
                 atlas=atlas,

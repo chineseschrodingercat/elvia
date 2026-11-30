@@ -59,6 +59,7 @@ CHALLENGES = {
 }
 ALLOWED_HEADERS = {
     "accept",
+    "accept-encoding",
     "accept-language",
     "user-agent",
     "content-type",
@@ -84,6 +85,11 @@ class RuntimeState:
     def __init__(self, data_dir, *, bootstrap_password=None):
         self.data_dir = Path(data_dir).resolve()
         self.atlas = AtlasStatic(SITE / "atlas")
+        reader_file = SITE.parent / "reader-release.sqlite3"
+        if reader_file.is_file():
+            from website.archive_delivery import ArchiveReader
+
+            self.archive_reader = ArchiveReader(reader_file, self.atlas)
         self.db_path = initialize(
             self.data_dir, bootstrap_password, seed_demo=False, atlas=self.atlas
         )

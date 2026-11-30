@@ -1,0 +1,116 @@
+"""The archive reader keeps original scientific material usable on first paint."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+from . import views
+from . import workflow as flow
+
+
+class PublishedPapers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.atlas = flow.Catalog()
+
+    def test_three_collections_with_version_bound_problems(self):
+        self.assertGreaterEqual(len(self.atlas.papers), 4)
+        for cid, count in [(flow.DELIANG, 4), ("math2025-0003", 3)]:
+            paper = self.atlas.papers[cid, 1]
+            self.assertEqual(paper["note"]["revision"], 1)
+            self.assertEqual(len(paper["note"]["problems"]), count)
+            self.assertEqual(paper["reader"]["revision"], 1)
+
+    def test_no_issue_has_a_completed_empty_state_and_report(self):
+        cid = next(
+            k
+            for k, v in self.atlas.versions.items()
+            if v[1]["audit"].get("outcome") == "no_issue_found"
+        )
+        html = views.analysis(self.atlas, self.atlas.versions[cid][1])
+        self.assertIn("No findings to report.", html)
+        self.assertNotIn("<details", html)
+        self.assertNotIn("<p data-case-prose>.</p>", html)
+        self.assertIn("Download report files", html)
+        self.assertIn("Independent review pending", html)
+
+    def test_rendered_math_and_bookmarks_without_a_client_typesetter(self):
+        cid = flow.DELIANG
+        record = self.atlas.versions[cid][1]
+        result = views.analysis(self.atlas, record)
+        self.assertIn("<math", result)
+        self.assertIn('id="problem-2-evidence"', result)
+        self.assertEqual(result.count('class="case-problem"'), 4)
+        self.assertNotIn("katex.min.js", result)
+
+    def test_article_directory_lists_published_records_only(self):
+        env = SimpleNamespace(role="reader", ports={"reader": 8874, "author": 8875})
+        with TemporaryDirectory() as directory_path:
+            path = flow.initialize(Path(directory_path), self.atlas)
+            with flow.service.connect(path) as db:
+                directory = views.papers(self.atlas, env, db)
+        self.assertIn("No issue found · Author revision", directory)
+        self.assertIn("Open Problem 1 in v1", directory)
+        self.assertIn("Complete classification of global solutions", directory)
+        self.assertIn("Histopathology", directory)
+        self.assertNotIn("synthetic-", directory)
+
+    def test_manuscript_link_tracks_the_displayed_and_approved_version(self):
+        cid = flow.DELIANG
+        env = SimpleNamespace(role="reader", ports={"reader": 8874, "author": 8875})
+        original = self.atlas.versions[cid][1]["audit"]["landing_url"]
+        revised = "https://journals.example.edu/revised-paper"
+        with TemporaryDirectory() as folder:
+            path = flow.initialize(Path(folder), self.atlas)
+            with flow.service.connect(path) as db:
+
+                def render(version=""):
+                    return views.reader(db, self.atlas, cid, version, env)
+
+                user = flow.user(db, flow.AUTHOR)
+                previous = flow.private(db, cid, flow.AUTHOR)
+                request = flow.submit(
+                    db,
+                    self.atlas,
+                    user,
+                    cid,
+                    {
+                        "url": revised,
+                        "previous": flow.token(previous),
+                    },
+                )
+                for version in ("", "author"):
+                    html = render(version)
+                    self.assertIn("Revised manuscript link pending</span>", html)
+                    self.assertNotIn(original, html)
+                    self.assertNotIn(revised, html)
+                flow.decide(
+                    db,
+                    self.atlas,
+                    request["id"],
+                    {
+                        "action": "approve",
+                        "assessment": "No issue found",
+                    },
+                )
+                flow.submit(
+                    db,
+                    self.atlas,
+                    user,
+                    cid,
+                    {
+                        "url": "https://example.edu/unreviewed",
+                        "previous": flow.token(flow.private(db, cid, flow.AUTHOR)),
+                    },
+                )
+                for version in ("", "author"):
+                    html = render(version)
+                    self.assertIn(revised, html.split('<nav class="versions"')[0])
+                    self.assertEqual(html.count(revised), 1)
+                    self.assertNotIn("unreviewed", html)
+                    self.assertNotIn(original, html)
+                    self.assertNotIn("link pending", html)
+                v1_header = render("v1").split('<nav class="versions"')[0]
+                self.assertIn(original, v1_header)
+                self.assertNotIn(revised, v1_header)

@@ -512,7 +512,7 @@ async function browserContributionPage(initialItem) {
 }
 async function fileBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('The file could not be read. Choose it again.'));reader.readAsDataURL(file);});}
 
-const authorStatuses={pending:'Awaiting approval',approved:'Published',declined:'Declined',superseded:'Replaced by a later submission',name_pending:'Name verification pending',name_verified:'Authorship verified',name_declined:'Name verification declined'};
+const authorStatuses={pending:'Awaiting approval',approved:'Published',declined:'Changes requested',superseded:'Replaced by a later submission',name_pending:'Name verification pending',name_verified:'Authorship verified',name_declined:'Name verification declined'};
 
 function authorWorkSection(items) {
   const list=el('div',{class:'paper-list'});
@@ -520,7 +520,7 @@ function authorWorkSection(items) {
     const target='/contribute.html?'+new URLSearchParams({view:'author-update',case:item.case_id});
     list.append(el('article',{class:'paper-item'},el('div',{},el('h3',{},item.title),
       p([authorStatuses[item.status],item.version,fmt(item.updated)].filter(Boolean).join(' · '),'small')),
-      link(item.status.startsWith('name_')?'Open author form':'View or update response',target,'button button-secondary')));
+      link(item.status.startsWith('name_')?'Open author form':'Edit revision',target,'button button-secondary')));
   }
   return el('section',{},el('h2',{},'Your author responses'),list);
 }
@@ -779,6 +779,7 @@ async function authorUpdatePage() {
   }
   const path='/author-updates/'+selectedCase.caseId;
   const {latest,identity,history}=await api(path+'/mine');
+  if(latest?.comment)main.append(el('aside',{class:'status-box'},el('strong',{},'Editor’s comment'),p(latest.comment)));
   if(history?.length)main.append(authorHistory(history));
   const refresh=()=>navigate(href('view=author-update'));
   if(!['verified','matched'].includes(identity.mode)){
@@ -817,10 +818,10 @@ async function authorUpdatePage() {
       'Choose the original paper if it lists '+identity.email+' for you. Otherwise, choose an official profile.',true,[['paper','Original paper'],['profile','Institutional or publisher profile']]):null,
     first?field('proof_url','Public profile for identity verification','url',identity.proof_url,
       'Use a publisher or institutional profile showing your identity and email. Only moderators see this link.',true):null,
-    field('statement','Public statement','textarea',latest?.statement||'','Up to 3,500 characters.',true),
-    field('version','Manuscript version','text',latest?.version||'','For example, v3 or the journal version of record.'),
-    field('url','Public paper or correction link','url',latest?.url||'','Publisher page, DOI, preprint, or institutional repository. You can add this later.'),
-    check('consent','I am '+identity.author+', an author of this paper, and agree to publish this statement under that name.',false,true),
+    field('version','Manuscript version','text',latest?.version||'','For example, v3 or the journal version of record.',true),
+    field('url','Revised manuscript link','url',latest?.url||'','A publisher, DOI, preprint, or institutional link. You can add it later.'),
+    field('statement','What changed?','textarea',latest?.statement||'','Up to 3,500 characters.',true),
+    latest?null:check('consent','I am '+identity.author+', an author of this paper, and agree to publish this statement under that name.',false,true),
     el('div',{class:'form-actions full'},el('button',{type:'submit',class:'button button-primary'},'Submit for approval'),link('View case',selectedCase.caseUrl)));
   if(first){
     const showReference=()=>{const input=form.elements.proof_url;const show=form.elements.identity_source.value==='profile';input.disabled=!show;input.closest('.field').hidden=!show;setRequired(input,show);};
@@ -833,7 +834,7 @@ async function authorUpdatePage() {
   trackDirty(form);
   form.addEventListener('submit',event=>{
     event.preventDefault();
-    const data={...formData(form),consent:form.elements.consent.checked,previous:latest?.id||''};
+    const data={...formData(form),consent:latest?true:form.elements.consent.checked,previous:latest?.id||'',previous_status:latest?.status||''};
     act(async()=>{await api(path,'POST',data);refresh();});
   });
   main.append(form,readerLink);
@@ -860,9 +861,36 @@ async function authorUpdateQueue() {
     }else if(legacy)details.append(p('This earlier response needs identity information. The author can resubmit using the same form.','status-box'));
     else details.append(p('Authorship previously verified for this account and paper.','small'));
     if(!nameOnly){
-      details.append(el('h3',{},'Public statement'),p(row.statement,'author-statement'));
-      if(row.version)details.append(p('Manuscript version: '+row.version));
-      if(row.url)details.append(reference(row.url,row.url));
+      const form=el('form',{class:'auth-form form-grid'},
+        field('version','Manuscript version','text',row.version,'',true),
+        field('url','Revised manuscript link','url',row.url,'Publisher, preprint, DOI, or institutional link.'),
+        field('statement','What changed?','textarea',row.statement,'Public author statement.',true),
+        needsCheck?check('verified','I verified the author’s byline and academic email.',false,true):null,
+        field('assessment','ELVIA assessment','select',row.previous_assessment||'','Shown on the author revision.',true,
+          ['Major','Minor','Needs evidence','No issue found'].map(x=>[x,x])),
+        field('comment','Private comment to author','textarea','','Required when returning a submission.'));
+      form.elements.statement.rows=5;
+      form.elements.statement.maxLength=3500;
+      form.elements.version.maxLength=80;
+      form.elements.url.maxLength=1500;
+      form.elements.comment.maxLength=2000;
+      const submitDecision=decision=>{
+        const data={...formData(form),decision,verify_author:!!form.elements.verified?.checked};
+        return act(async()=>{
+          await api('/admin/author-updates/'+row.id,'POST',data);
+          navigate(href('view=maintainer&tab=author-updates',false));
+        });
+      };
+      form.addEventListener('submit',event=>{event.preventDefault();if(!legacy&&!unavailable)submitDecision('approved');});
+      form.append(el('div',{class:'form-actions full'},
+        (legacy||unavailable)?null:el('button',{type:'submit',class:'button button-primary'},'Approve and publish'),
+        button('Return with comment',()=>{
+          const comment=form.elements.comment;
+          if(!comment.value.trim()){comment.setCustomValidity('Write a comment for the author.');comment.reportValidity();comment.setCustomValidity('');return;}
+          submitDecision('declined');
+        })));
+      main.append(el('article',{class:'paper-item'},details,form));
+      continue;
     }
     const endpoint=(nameOnly?'/admin/author-identity/':'/admin/author-updates/')+row.id;
     const decision=value=>act(async()=>{await api(endpoint,'POST',{decision:value,verify_author:needsCheck&&value==='approved'});navigate(href('view=maintainer&tab=author-updates',false));});

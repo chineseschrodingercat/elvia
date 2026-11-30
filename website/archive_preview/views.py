@@ -1,12 +1,22 @@
 """Server-rendered reading, author and moderation screens for the local preview."""
 
 from datetime import datetime
+from functools import cache
+from hashlib import sha256
 from html import escape as e
 
+from elvia.public_context import context_exports, review_status
 from elvia.reader_intro import reader_introduction
-from elvia.search_pages import assessment, problems, supporting
+from elvia.search_pages import assessment, ordered_problems, problems, supporting
 
+from . import science
 from . import workflow as f
+
+
+@cache
+def asset_url(name):
+    digest = sha256((f.HERE / name).read_bytes()).hexdigest()[:16]
+    return f"/assets/{name}?v={digest}"
 
 
 def case_url(cid, version=""):
@@ -30,8 +40,27 @@ def date(value):
 
 
 def page(title, body, env, *, mode="", science=False, notice=""):
+    if env.role == "public":
+        script = (
+            f'<script defer src="{asset_url("reading.js")}"></script>'
+            if science
+            else ""
+        )
+        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{e(title)} · ELVIA Evidence Atlas</title>{env.metadata}
+<link rel="stylesheet" href="{asset_url("archive.css")}">{script}</head>
+<body class="paper"><a class="skip" href="#content">Skip to content</a>
+<header class="mast"><div><a class="wordmark" href="/">ELVIA</a>
+<nav aria-label="Main navigation"><a href="/atlas/">Evidence Atlas</a>
+<a href="/contribute.html?view=my-work">My work</a></nav></div></header>
+<main id="content">{body}</main><footer><a href="/atlas/">Evidence Atlas</a>
+<a href="/contact.html">Contact</a></footer></body></html>"""
     ports = env.ports
-    nav = link("Evidence Atlas", url(ports["reader"], "/browse"))
+    nav = link(
+        "Evidence Atlas",
+        url(ports["reader"], "/papers" if mode == "paper" else "/browse"),
+    )
     if mode == "staff":
         nav += link("Review queue", "/admin")
     else:
@@ -47,18 +76,16 @@ def page(title, body, env, *, mode="", science=False, notice=""):
         "example": "Author preview",
     }.get(env.role, "Local preview")
     note = f'<p class="notice" role="status">{e(notice)}</p>' if notice else ""
-    scripts = ""
-    if science:
-        scripts = """
-<link rel="stylesheet" href="/assets/katex/katex.min.css">
-<script defer src="/assets/katex/katex.min.js"></script>
-<script defer src="/assets/math.js"></script>
-<script defer src="/assets/case-page.js"></script>"""
+    scripts = (
+        f'<script defer src="{asset_url("reading.js")}"></script>' if science else ""
+    )
+    body_class = ' class="paper"' if mode == "paper" else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{e(title)} · ELVIA</title>
-<link rel="stylesheet" href="/assets/archive.css">{scripts}</head><body>
+<link rel="stylesheet" href="{asset_url("archive.css")}">
+{scripts}</head><body{body_class}>
 <a class="skip" href="#content">Skip to content</a><header class="mast"><div>
 {link("ELVIA", url(ports["reader"], "/browse"), "wordmark")}
 <nav aria-label="Main navigation">{nav}</nav>
@@ -75,13 +102,184 @@ def paragraphs(value):
     )
 
 
+def export_path(record, kind, number=None):
+    scope = f"/p{number}" if number is not None else ""
+    return f"/paper-text/{record['case_id']}/v{record['revision']}{scope}/{kind}"
+
+
+def export_links(record, number=None):
+    links = (
+        (("Cite finding", "analysis-plain"), ("AI context", "ai-full"))
+        if number
+        else (
+            ("Cite analysis", "analysis-plain"),
+            ("Cite paper", "original-plain"),
+            ("AI context", "ai-full"),
+        )
+    )
+    items = [link(label, export_path(record, mode, number)) for label, mode in links]
+    if number is None:
+        items.append(
+            link(
+                "Download report files (.zip)",
+                "https://elvia-atlas.org/atlas/evidence/" + record["case_id"] + ".zip",
+            )
+        )
+    return '<div class="text-links">' + "".join(items) + "</div>"
+
+
+def analysis(atlas, record):
+    paper = atlas.papers[record["case_id"], record["revision"]]
+    if "html" in paper:
+        return paper["html"]
+    note = paper["note"]
+    intro = reader_introduction(record, note)
+    result = (
+        '<section class="reading"><h2>ELVIA analysis</h2><p class="attribution">'
+        + e(review_status(record))
+        + "</p>"
+    )
+    if assessment(record) == "no_issue_found":
+        result += (
+            '<div class="empty-findings"><span aria-hidden="true">∅</span>'
+            "<div><h3>No findings to report.</h3>"
+            "<p>No issue was identified within the scope of this analysis.</p>"
+            "</div></div>" + export_links(record) + "</section>"
+        )
+        paper["html"] = result
+        return result
+    result += f"<p data-case-prose>{e(intro['text'])}</p>"
+    if intro["scope"]:
+        result += f"<p data-case-prose>{e(intro['scope'])}</p>"
+    narrative = problems(record, note, public=True)
+    # These section ends are emitted once per numbered finding by problems().
+    end = "</div></details></section>"
+    entries = ordered_problems(note.get("problems", []))
+    if entries and narrative.count(end) == len(entries):
+        for i in range(1, len(entries) + 1):
+            long_label = f"Evidence and reasoning for Problem {i}"
+            narrative = narrative.replace(
+                f"<summary>{long_label}</summary>",
+                f'<summary aria-label="{long_label}">Evidence and reasoning</summary>',
+            )
+        pieces = narrative.split(end)
+        narrative = (
+            "".join(
+                part + export_links(record, num) + end
+                for part, (num, _) in zip(pieces[:-1], entries, strict=True)
+            )
+            + pieces[-1]
+        )
+    result += '<div id="key-findings-title"></div>' + narrative
+    result += (
+        supporting(record, paper["reader"], note) + export_links(record) + "</section>"
+    )
+    paper["html"] = science.typeset(result, paper["notation"])
+    return paper["html"]
+
+
+def paper_export(atlas, cid, revision, number, kind, env):
+    paper = atlas.papers.get((cid, revision))
+    f.need(paper, "Version unavailable.", 404)
+    record = atlas.versions[cid][revision]
+    note = paper["note"]
+    selected = None
+    if number is not None:
+        selected = next(
+            (
+                (i, problem)
+                for i, (n, problem) in enumerate(
+                    ordered_problems(note.get("problems", [])), 1
+                )
+                if n == number
+            ),
+            None,
+        )
+        f.need(selected, "Finding unavailable.", 404)
+    exports = context_exports(
+        record,
+        paper["reader"],
+        "https://elvia-atlas.org/atlas/",
+        selected[1] if selected else None,
+        number,
+        report=note.get("report"),
+        review_scope=note.get("review_scope"),
+        source_quotes=note.get("source_quotes"),
+        display_number=selected[0] if selected else None,
+        reading_statements=note.get("problems"),
+    )
+    f.need(kind in exports, "Export format unavailable.", 404)
+    title = "AI context" if kind.startswith("ai-") else "Citation"
+    href = case_url(cid, f"v{revision}") + (
+        f"#problem-{number}-evidence" if selected else ""
+    )
+    head = link("← Back to analysis", href, "back") + f"<h1>{title}</h1>"
+    prefix = kind.split("-")[0]
+    formats = (
+        [("Brief", "short"), ("Full", "full")]
+        if prefix == "ai"
+        else [("Plain text", "plain"), ("BibTeX", "bibtex"), ("RIS", "ris")]
+    )
+    links = "".join(
+        link(label, export_path(record, prefix + "-" + key, number))
+        for label, key in formats
+    )
+    return page(
+        title,
+        head
+        + '<nav class="text-links" aria-label="Format">'
+        + links
+        + "</nav>"
+        + f'<pre class="export-text" id="export-text">{e(exports[kind])}</pre>'
+        + '<button class="copy-text" type="button" hidden>Copy text</button>'
+        + '<span class="copy-result" role="status"></span>'
+        + f'<script defer src="{asset_url("copy-text.js")}"></script>',
+        env,
+        mode="paper",
+    )
+
+
+def papers(atlas, env, db=None):
+    body = "<h1>Paper previews</h1>"
+    for cid in dict.fromkeys(key[0] for key in atlas.papers):
+        versions = atlas.versions[cid]
+        revision = max(versions)
+        record = versions[revision]
+        note = atlas.papers[cid, revision]["note"]
+        entries = ordered_problems(note.get("problems", []))
+        n = len(entries)
+        label = assessment(record).replace("_", " ").capitalize()
+        published = f.published(db, cid) if db is not None else None
+        if published:
+            label = published["assessment"] + " · Author revision"
+        elif n:
+            noun = "finding" if n == 1 else "findings"
+            label += f" · {n} {noun}"
+        audit = record["audit"]
+        venue = f"{audit['venue']} {audit['year']}"
+        body += (
+            f'<article class="index-entry"><p>{e(venue)}'
+            f" · {label}</p><h3>{link(record['source']['title'], case_url(cid))}</h3>"
+        )
+        if entries:
+            href = case_url(cid, f"v{revision}") + f"#problem-{entries[0][0]}-evidence"
+            body += link(
+                f"Open Problem 1 in v{revision}" if published else "Open Problem 1",
+                href,
+                "first-proof",
+            )
+        body += "</article>"
+    return page("Paper previews", body, env, mode="paper")
+
+
 def reader(db, atlas, cid, requested, env):
     versions = atlas.versions[cid]
-    response = f.published(db, cid)
+    public = env.role == "public"
+    response = env.publication if public else f.published(db, cid)
     view, options = f.select_view(versions, bool(response), requested)
     record = versions[max(versions) if view == "author" else int(view[1:])]
     audit = record["audit"]
-    real = cid == f.DELIANG
+    real = (cid, record["revision"]) in atlas.papers
     title = record["source"]["title"]
     venue = f"{audit['venue']} {audit['year']}" if real else "Synthetic example"
     if view == "author":
@@ -98,7 +296,15 @@ def reader(db, atlas, cid, requested, env):
     header += (
         f'<h1>{e(title)}</h1><p class="byline">{e(", ".join(audit["authors"]))}</p>'
     )
-    if real:
+    if view == "author":
+        if response["url"]:
+            header += link("Revised manuscript ↗", response["url"], "paper-source")
+        else:
+            header += (
+                '<span class="paper-source muted">'
+                "Revised manuscript link pending</span>"
+            )
+    elif real:
         header += link("Original paper ↗", audit["landing_url"], "paper-source")
     tabs = ""
     if options:
@@ -112,7 +318,7 @@ def reader(db, atlas, cid, requested, env):
             tabs += f'<a href="{case_url(cid, item)}"{active}>{label}</a>'
         tabs += "</nav>"
     if view == "author" and not requested and real:
-        tabs += '<script defer src="/assets/evidence-bookmark.js"></script>'
+        tabs += f'<script defer src="{asset_url("evidence-bookmark.js")}"></script>'
     if view == "author":
         details = (
             f'<p class="attribution">{e(response["author"])} <span>·</span> '
@@ -122,10 +328,6 @@ def reader(db, atlas, cid, requested, env):
             '<p class="manuscript"><span>Manuscript version</span> '
             f"{e(response['version'])}</p>"
         )
-        if response["url"]:
-            manuscript += link(
-                "Read revised manuscript ↗", response["url"], "manuscript-link"
-            )
         edited = (
             '<p class="muted small">Edited by ELVIA before publication.</p>'
             if response["edited"]
@@ -138,43 +340,36 @@ def reader(db, atlas, cid, requested, env):
             "</section>"
         )
     elif real:
-        note = atlas.notes[record["revision"]]
-        intro = reader_introduction(record, note)
-        body = (
-            '<section class="reading"><h2>ELVIA analysis</h2><p '
-            'class="attribution">Independent review pending</p>'
-        )
-        body += f"<p data-case-prose>{e(intro['text'])}</p>"
-        if intro["scope"]:
-            body += f"<p data-case-prose>{e(intro['scope'])}</p>"
-        body += '<div id="key-findings-title"></div>'
-        body += problems(record, note, public=True) + supporting(
-            record, atlas.reader, note
-        )
-        body += (
-            link(
-                "Download original evidence (.zip)",
-                "https://elvia-atlas.org/atlas/evidence/" + cid + ".zip",
-                "resource",
-            )
-            + "</section>"
-        )
+        body = analysis(atlas, record)
     else:
         body = (
             '<section class="reading"><h2>ELVIA analysis'
             f"</h2>{paragraphs(audit['summary'])}</section>"
         )
-    target = env.ports["author" if real else "example"]
-    foot = link(
-        "Submit an author revision",
-        url(target, "/edit/" + cid),
-        "quiet-action",
-    )
+    if public:
+        foot = link(
+            "Author workspace" if response else "Submit an author revision",
+            "/contribute.html?view=author-update&case=" + cid,
+            "quiet-action",
+        )
+        foot += link(
+            "Contribute a review", "/participate.html?case=" + cid, "quiet-action"
+        )
+    else:
+        target = env.ports["author" if real else "example"]
+        foot = (
+            ""
+            if response or (real and cid != f.DELIANG)
+            else link(
+                "Submit an author revision", url(target, "/edit/" + cid), "quiet-action"
+            )
+        )
     return page(
         title,
-        header + tabs + body + ("" if response else foot),
+        header + tabs + body + foot,
         env,
         science=real and view != "author",
+        mode="paper",
     )
 
 

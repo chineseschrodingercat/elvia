@@ -35,6 +35,7 @@ from email_access import EmailAccess, MailError, eligible_email, normalize_email
 from atlas_static import AtlasStatic
 import browser_reports as reports
 import author_updates
+import author_editorial
 import author_identity
 import file_reports as uploads
 import application_workflow as applications
@@ -345,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(blob)))
-        self.send_header("Cache-Control", cache_control(self.path, self.command, status, extra))
+        self.send_header("Cache-Control", (extra or {}).get("Cache-Control") or cache_control(self.path, self.command, status, extra))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -358,6 +359,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'")
         for key, val in (extra or {}).items():
+            if key == "Cache-Control": continue
             if key.casefold()=='set-cookie' and getattr(self,'request_origin',None):
                 val=self.server.origins.cookie(val,self.request_origin)
             self.send_header(key, val)
@@ -655,6 +657,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/admin/author-updates":
                 self.auth(user,admin=True)
                 statements=author_updates.queue(db)
+                for item in statements:
+                    current=author_editorial.public(db,item["case_id"])
+                    item["previous_assessment"]=current["assessment"] if current else ""
                 names=author_identity.pending_names(db)
                 for item in statements+names:
                     try:
@@ -859,7 +864,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and decision_path:
             self.auth(user,admin=True)
             data=self.body()
-            author_updates.decide(db,self.server.atlas,decision_path[1],data.get("decision"),user["id"],stamp(),data.get("verify_author"))
+            author_editorial.review(db,self.server.atlas,decision_path[1],data,user["id"],stamp())
             return 200, {"status":data["decision"]}
         if path=='/api/admin/roles' and method=='POST':
             self.auth(user,maintainer=True)
@@ -1520,6 +1525,9 @@ class Handler(BaseHTTPRequestHandler):
                 # Reserve the whole decoded mount before the general static
                 # handler, so aliases cannot bypass the Atlas manifest.
                 decoded = unquote(path)
+                reader = getattr(self.server, "archive_reader", None)
+                if reader and reader.serve(self, path):
+                    return
                 if path == "/sitemap.xml":
                     result = self.server.atlas.read("sitemap.xml")
                     require(result is not None, "Page not found.", 404)

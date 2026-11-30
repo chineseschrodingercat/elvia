@@ -11,7 +11,7 @@ from . import workflow as flow
 class ArchiveTests(unittest.TestCase):
     def test_historical_proofs_belong_to_the_original_revision(self):
         atlas = flow.Catalog()
-        note = atlas.notes[1]
+        note = atlas.papers[flow.DELIANG, 1]["note"]
         self.assertEqual(note["revision"], 1)
         self.assertEqual(len(note["problems"]), 4)
         self.assertIn("exact two-cycle", str(note["problems"]))
