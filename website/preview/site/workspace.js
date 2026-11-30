@@ -512,12 +512,38 @@ async function browserContributionPage(initialItem) {
 }
 async function fileBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('The file could not be read. Choose it again.'));reader.readAsDataURL(file);});}
 
+const authorStatuses={pending:'Awaiting approval',approved:'Published',declined:'Declined',superseded:'Replaced by a later submission',name_pending:'Name verification pending',name_verified:'Authorship verified',name_declined:'Name verification declined'};
+
+function authorWorkSection(items) {
+  const list=el('div',{class:'paper-list'});
+  for(const item of items){
+    const target='/contribute.html?'+new URLSearchParams({view:'author-update',case:item.case_id});
+    list.append(el('article',{class:'paper-item'},el('div',{},el('h3',{},item.title),
+      p([authorStatuses[item.status],item.version,fmt(item.updated)].filter(Boolean).join(' · '),'small')),
+      link(item.status.startsWith('name_')?'Open author form':'View or update response',target,'button button-secondary')));
+  }
+  return el('section',{},el('h2',{},'Your author responses'),list);
+}
+
+function authorHistory(rows) {
+  const history=el('details',{class:'optional-fields'},el('summary',{},'Submission history ('+rows.length+')'));
+  for(const row of rows){
+    const detail=el('article',{class:'amendment-entry'},el('strong',{},authorStatuses[row.status]),
+      p([row.version,fmt(row.decided||row.created)].filter(Boolean).join(' · '),'small'),p(row.statement,'author-statement'));
+    if(row.url)detail.append(el('a',{href:row.url,target:'_blank',rel:'noopener noreferrer'},row.url));
+    history.append(detail);
+  }
+  return history;
+}
+
 function myWorkPage() {
   if(gate())return;
-  title('My work.','Follow your application progress and continue your saved contributions.');
-  main.append(applicationStatus());
+  title('My work.','View your submissions and follow their progress.');
+  const authorItems=me.author_work||[];
+  if(authorItems.length)main.append(authorWorkSection(authorItems));
+  if(me.application||!authorItems.length)main.append(applicationStatus());
   if(me.amendments?.length)main.append(el('section',{class:'amendment-list'},el('h2',{},'Your amendment requests'),me.amendments.map(a=>el('article',{class:'amendment-entry'},status(amendmentStatus(a.status)),p(a.reason),a.decision?p(a.decision,'form-message'):null,link('Open the final version',href('final='+a.contribution_id)),p('Requested '+fmt(a.created),'small')))));
-  if(!me.contributions.length){main.append(el('section',{class:'empty-state'},el('h2',{},'Start your own first report.'),p('You can submit your own analysis without reviewer access.'),link('Browse contribution options',href())));return;}
+  if(!me.contributions.length){if(authorItems.length)return;main.append(el('section',{class:'empty-state'},el('h2',{},'Start your own first report.'),p('You can submit your own analysis without reviewer access.'),link('Browse contribution options',href())));return;}
   const list=el('div',{class:'paper-list'});
   for(const item of me.contributions)list.append(el('article',{class:'paper-item'},el('div',{},el('div',{class:'paper-meta'},el('span',{},item.kind==='review'?'Review an analysis':item.kind==='revision'?'Revise a published report':'New analysis'),item.data.synthetic?el('span',{},'Practice contribution'):null),el('h2',{},item.data.title||'Untitled analysis'),p('Last saved '+fmt(item.updated),'small'),item.note?p(item.note):null),el('div',{class:'paper-action'},status(labels[item.status]),link(['draft','needs_changes'].includes(item.status)?'Continue draft':'Open contribution',itemLink(item.id),'button button-secondary'))));
   main.append(list);
@@ -752,7 +778,8 @@ async function authorUpdatePage() {
     return;
   }
   const path='/author-updates/'+selectedCase.caseId;
-  const {latest,identity}=await api(path+'/mine');
+  const {latest,identity,history}=await api(path+'/mine');
+  if(history?.length)main.append(authorHistory(history));
   const refresh=()=>navigate(href('view=author-update'));
   if(!['verified','matched'].includes(identity.mode)){
     if(identity.mode==='unmatched'){
@@ -780,9 +807,10 @@ async function authorUpdatePage() {
   const first=identity.mode==='matched';
   main.append(p('Public byline: '+identity.author+'. '+(first?'A moderator will check your authorship and response together.':'Your authorship on this paper has been verified.'),'status-box'));
   if(latest){
-    const states={pending:'Awaiting approval',approved:'Published',declined:'Declined'};
+    const states=authorStatuses;
     const message=latest.needs_identity?'Your earlier response is saved. Confirm your identity details below and submit it again for review.':'Your latest submission: '+states[latest.status]+'.'+(latest.status==='declined'&&first?' Check your identity reference before resubmitting.':'');
     main.append(p(message,latest.needs_identity?'status-box':'small'));
+    if(history?.some(row=>row.status==='approved'))main.append(p('You can edit your statement or add a public paper link below. Your published response stays visible while your changes are reviewed.'));
   }
   const form=el('form',{class:'auth-form form-grid'},
     first?field('identity_source','Where can the moderator verify your email?','select',identity.proof_url?'profile':'paper',

@@ -1,6 +1,7 @@
 """Moderated, signed author statements displayed alongside a published case."""
 
 import re
+import author_notices
 from urllib.parse import urlsplit
 
 import browser_reports as reports
@@ -159,6 +160,47 @@ def submit(db, atlas, user, case_id, data, new_id, now):
     return 201, dict(latest(db, case_id, user["id"]))
 
 
+def history(db, case_id, owner):
+    return [
+        dict(row)
+        for row in db.execute(
+            """SELECT status,statement,version,url,edition,created,decided
+        FROM author_updates WHERE case_id=? AND owner=? ORDER BY rowid DESC""",
+            (case_id, owner),
+        )
+    ]
+
+
+def my_work(db, atlas, owner):
+    rows = db.execute(
+        """SELECT a.case_id,a.title,a.status,a.edition,a.version,COALESCE(a.decided,a.created) AS updated
+        FROM author_updates a JOIN (SELECT MAX(rowid) AS last FROM author_updates WHERE owner=? GROUP BY case_id) recent
+        ON recent.last=a.rowid""",
+        (owner,),
+    ).fetchall()
+    cases = {row["case_id"]: dict(row) for row in rows}
+    checks = db.execute(
+        """SELECT c.case_id,c.status,COALESCE(c.decided,c.created) AS updated
+        FROM author_identity_checks c JOIN (SELECT MAX(rowid) AS last FROM author_identity_checks
+        WHERE owner=? AND update_id IS NULL GROUP BY case_id) recent ON recent.last=c.rowid""",
+        (owner,),
+    )
+    for row in checks:
+        case_id = row["case_id"]
+        if case_id not in cases:
+            try:
+                title = reports.atlas_context(atlas, case_id)["title"]
+            except reports.ReportError:
+                title = case_id
+            cases[case_id] = {
+                "case_id": case_id,
+                "title": title,
+                "updated": row["updated"],
+                "status": "name_" + row["status"],
+            }
+    return sorted(cases.values(), key=lambda r: r["updated"], reverse=True)
+
+
 def public_rows(db, case_id):
     return [
         dict(r)
@@ -232,3 +274,5 @@ def decide(db, atlas, update_id, decision, moderator, now, confirmed):
         "UPDATE author_updates SET status=?,moderator=?,decided=?,edition=? WHERE id=?",
         (decision, moderator, now, edition, update_id),
     )
+    if decision == "approved":
+        author_notices.publication(db, update_id)

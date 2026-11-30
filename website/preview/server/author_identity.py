@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import browser_reports as reports
+import author_notices
 
 
 def migrate(db):
@@ -266,3 +267,5 @@ def decide_name(db, atlas, check_id, data, moderator, now):
     review(
         db, atlas, row, data.get("decision"), data.get("verify_author"), moderator, now
     )
+    if data.get("decision")=="approved" and row["status"]=="pending":
+        author_notices.name_verification(db,atlas,check_id)
