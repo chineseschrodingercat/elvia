@@ -18,7 +18,7 @@ def migrate(db):
         """INSERT OR IGNORE INTO author_review_decisions
         SELECT id,version,statement,url,'No issue found','',0 FROM author_updates
         WHERE case_id=? AND author='Deliang Wei' AND edition=1 AND status='approved'
-        AND decided='2026-11-30T01:13:27-06:00'""",
+        AND julianday(decided)=julianday('2026-11-30T07:13:27Z')""",
         (CASE,),
     )
 
