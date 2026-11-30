@@ -10,6 +10,104 @@ class AuthorUpdates(unittest.TestCase):
     setUp = helpers.ServiceContract.setUp
     tearDown = helpers.ServiceContract.tearDown
 
+    def test_publication_notice_uses_verified_mailbox_and_personal_revision_history(
+        self,
+    ):
+        import application_workflow
+        from unittest.mock import patch
+
+        self.server.atlas = SyntheticAtlas()
+        member = self.member("Example Author", "author@example.edu")
+        other = self.member("Other Member", "other@example.edu")
+        path = "/api/author-updates/synthetic-paper"
+        data = {
+            "statement": "We have revised Theorem 1.",
+            "version": "v3",
+            "consent": True,
+            "email": "other@example.edu",
+            "url": "",
+        }
+        code, first = member.call("POST", path, data)
+        self.assertEqual(code, 201, first)
+        moderate = "/api/admin/author-updates/" + first["id"]
+        for _ in range(2):
+            self.assertEqual(
+                self.admin.call(
+                    "POST", moderate, {"decision": "approved", "verify_author": True}
+                )[0],
+                200,
+            )
+        with helpers.connect(self.server.db_path) as db:
+            notices = db.execute(
+                "SELECT recipient,status,sent_at FROM application_notifications"
+            ).fetchall()
+            self.assertEqual(
+                [tuple(row) for row in notices],
+                [("author@example.edu", "author_update_published", None)],
+            )
+        captured = []
+        with patch.object(
+            self.server.mailer,
+            "_send",
+            side_effect=lambda msg, to, error: captured.append((msg, to)),
+        ):
+            self.assertTrue(
+                application_workflow.deliver_one(
+                    self.server.db_path, self.server.mailer
+                )
+            )
+            self.assertFalse(
+                application_workflow.deliver_one(
+                    self.server.db_path, self.server.mailer
+                )
+            )
+        message, recipient = captured[0]
+        self.assertEqual(recipient, "author@example.edu")
+        self.assertIn("published", message["Subject"].lower())
+        self.assertIn(
+            "Synthetic paper", message.get_body(preferencelist=("plain",)).get_content()
+        )
+        self.assertIn(
+            "https://elvia-atlas.org/contribute.html?view=author-update&case=synthetic-paper",
+            message.get_body(preferencelist=("plain",)).get_content(),
+        )
+        self.assertNotIn("other@example.edu", str(message))
+        self.assertEqual(other.call("GET", "/api/me")[1]["author_work"], [])
+        self.assertEqual(
+            member.call("GET", "/api/me")[1]["author_work"][0]["status"], "approved"
+        )
+        code, later = member.call(
+            "POST",
+            path,
+            {
+                **data,
+                "previous": first["id"],
+                "url": "https://doi.org/10.1234/synthetic",
+            },
+        )
+        self.assertEqual(code, 201, later)
+        self.assertEqual(
+            member.call("GET", "/api/me")[1]["author_work"][0]["status"], "pending"
+        )
+        self.assertEqual(
+            [i["status"] for i in member.call("GET", path + "/mine")[1]["history"]],
+            ["pending", "approved"],
+        )
+        self.assertEqual(other.call("GET", path + "/mine")[1]["history"], [])
+        self.assertEqual(member.call("GET", path)[1]["updates"][0]["url"], "")
+        self.assertEqual(
+            self.admin.call(
+                "POST",
+                "/api/admin/author-updates/" + later["id"],
+                {"decision": "approved"},
+            )[0],
+            200,
+        )
+        self.assertEqual(
+            member.call("GET", path)[1]["updates"][0]["url"],
+            "https://doi.org/10.1234/synthetic",
+        )
+
     def member(self, name, email):
         client = helpers.Client(self.base)
         code, info = client.call(
@@ -82,6 +180,24 @@ class AuthorUpdates(unittest.TestCase):
         self.assertEqual(
             reader.call("GET", path + "/mine")[1]["identity"]["mode"], "verified"
         )
+        self.assertEqual(
+            reader.call("GET", "/api/me")[1]["author_work"][0]["status"],
+            "name_verified",
+        )
+        self.assertEqual(
+            self.admin.call(
+                "POST", endpoint, {"decision": "approved", "verify_author": True}
+            )[0],
+            200,
+        )
+        with helpers.connect(self.server.db_path) as db:
+            notices = [
+                tuple(x)
+                for x in db.execute(
+                    "SELECT recipient,status FROM application_notifications"
+                )
+            ]
+        self.assertEqual(notices, [("different@example.edu", "author_name_verified")])
         code, item = reader.call("POST", path, data)
         self.assertEqual(code, 201, item)
         self.assertEqual(

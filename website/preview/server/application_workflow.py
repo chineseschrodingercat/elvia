@@ -7,6 +7,7 @@ sent receipt may retry the same stable Message-ID.
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
+import author_notices
 from pathlib import Path
 import sqlite3
 import threading
@@ -111,7 +112,10 @@ def deliver_one(path, mailer, *, now=None):
         db.execute('UPDATE application_notifications SET lease_until=?,attempts=attempts+1 WHERE event_id=?',
                    (now + 120, row['event_id']))
     try:
-        mailer.send_application_update(row['recipient'], row['status'], row['note'], row['event_id'])
+        if row['status'] in (author_notices.PUBLISHED,author_notices.VERIFIED):
+            mailer.send_author_approval(row['recipient'],row['status'],json.loads(row['note']),row['event_id'])
+        else:
+            mailer.send_application_update(row['recipient'], row['status'], row['note'], row['event_id'])
     except Exception as exc:
         with connection(path) as db:
             db.execute('''UPDATE application_notifications SET lease_until=0,next_attempt=?,last_error=?

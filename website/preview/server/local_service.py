@@ -650,7 +650,7 @@ class Handler(BaseHTTPRequestHandler):
                     if latest and latest["status"]=="pending":
                         has_check=db.execute("SELECT 1 FROM author_identity_checks WHERE update_id=? AND status='pending'",(latest["id"],)).fetchone()
                         latest["needs_identity"]=not has_check and not (identity["mode"]=="verified" and identity["author"]==latest["author"])
-                    return 200, {"latest":latest,"identity":identity}
+                    return 200, {"latest":latest,"identity":identity,"history":author_updates.history(db,update_path[1],user["id"])}
                 return 200, {"updates":author_updates.public_rows(db,update_path[1])}
             if path == "/api/admin/author-updates":
                 self.auth(user,admin=True)
@@ -673,6 +673,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.auth(user)
                 app = db.execute("SELECT * FROM applications WHERE user_id=?", (user["id"],)).fetchone()
                 return 200, {"application": applications.application_json(db, app),
+                             "author_work":author_updates.my_work(db,self.server.atlas,user["id"]),
                              "quota":self.quota(db,user),
                              "google_linked":bool(db.execute("SELECT 1 FROM google_identities WHERE user_id=?",(user["id"],)).fetchone()),
                              "contributions": [self.item_json(db, i) for i in db.execute("SELECT * FROM contributions WHERE owner=? ORDER BY updated DESC", (user["id"],))],

@@ -127,6 +127,32 @@ class EmailAccess:
         message,recipient=self._message(email,'Your ELVIA email verification code',text,html)
         self._send(message,recipient,'The verification email could not be sent. Check the sending service settings and try again. No account was created.')
 
+    def send_author_approval(self,email,kind,payload,event_id):
+        from urllib.parse import urlencode
+        from author_notices import PUBLISHED, VERIFIED
+        if not self.enabled:raise MailError('Author notifications are waiting for valid sending-service settings.')
+        paper=payload['title']
+        if kind==PUBLISHED:
+            subject='Your ELVIA author response has been published'
+            decision=f'Your author response to “{paper}” has been approved and published on ELVIA.'
+            instruction='To revise your statement or add a public paper link, sign in with the same account. You can also find this response under My work. Changes are reviewed before publication.'
+            action='View or update your response'
+        elif kind==VERIFIED:
+            subject='Your authorship has been verified on ELVIA'
+            decision=f'Your authorship of “{paper}” has been verified.'
+            instruction='You can now sign in with the same account and submit your author response for review. The form is also available under My work.'
+            action='Open your author response form'
+        else:
+            raise ValueError('Unknown author notification.')
+        url='https://elvia-atlas.org/contribute.html?'+urlencode({'view':'author-update','case':payload['case_id']})
+        greeting='Dear '+payload['author']+','
+        text='\n\n'.join((greeting,decision,instruction,'Thank you,\nELVIA',action+'\n'+url))+'\n'
+        html=''.join('<p>'+escape(paragraph)+'</p>' for paragraph in (greeting,decision,instruction))
+        html+='<p>Thank you,<br>ELVIA</p><p><a href="'+escape(url,quote=True)+'">'+escape(action)+'</a></p>'
+        message,recipient=self._message(email,subject,text,html)
+        message.replace_header('Message-ID',f'<author-notice-{event_id}@{self.config["sender"].rsplit("@",1)[1]}>')
+        self._send(message,recipient,'The author notification could not be sent.')
+
     def send_application_update(self,email,status,note,event_id):
         if not self.enabled:raise MailError('Application notifications are waiting for valid sending-service settings.')
         titles={'pending':'Application submitted','under_review':'Application under review','approved':'Reviewer access approved','needs_information':'More information requested','declined':'Application decision'}
