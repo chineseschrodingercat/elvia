@@ -410,10 +410,10 @@ function applicationStatus() {
 
 async function homePage() {
   title('Take a closer look.','Check a scientific claim and share the reasoning.');
-  if(!session.user){main.append(el('div',{class:'contribution-entry'},applicationStatus(),el('aside',{class:'contribution-guide','aria-label':'Contribution guidance'},reportStarter(),link('Check eligible papers and venues',href('view=scope')),link('Contribution and review FAQ','/#faq-contribute'))));return;}
+  if(!session.user){main.append(el('div',{class:'contribution-entry'},applicationStatus(),el('aside',{class:'contribution-guide','aria-label':'Contribution guidance'},reportStarter(),link('Check eligible papers and venues',href('view=scope')),link('Contribution and review FAQ','/#faq-contribute'),link('Responding as a paper author?','/#author-contribution'))));return;}
   main.append(applicationStatus());
   const approved=isStaff()||(session.user?.role==='reviewer'&&me.application?.status==='approved');
-  if(selectedCase)main.append(el('section',{class:'selected-report-action'},el('h2',{},'Write a revision of this report'),p('Upload a PDF or LaTeX report addressing existing findings or new problems. The form opens in a new tab and reserves the paper when you start.'),editorLink('Open revision form',href('view=compose'))));
+  if(selectedCase)main.append(el('section',{class:'selected-report-action'},el('h2',{},'Write a revision of this report'),p('Upload a PDF or LaTeX report addressing existing findings or new problems. The form opens in a new tab and reserves the paper when you start.'),el('div',{class:'form-actions'},editorLink('Open revision form',href('view=compose')),link('Listed on this paper? Submit an author revision',href('view=author-update')))));
   main.append(el('div',{class:'track-options'},
     el('section',{},el('h2',{},'Submit a paper and its first report'),p('Bring an eligible paper or arXiv preprint, upload its PDF and a PDF/LaTeX report. Add the main original supplement if applicable. Verification code is optional.'),editorLink('Open first-report form',href('view=compose',false))),
     el('section',{},el('h2',{},'Review an existing analysis'),p(isStaff()?'Check the reasoning in an AI or contributor analysis. Your management role can review work without an application or daily limit.':me.application?'Your reviewer application progress appears above. You can browse the Atlas while the application is considered.':'Check the reasoning in an AI or contributor analysis. Apply once with your background, then claim and submit up to one review per day.'),approved?link('See available questions','#available','button button-secondary'):!me.application?link('Apply for reviewer access',href('view=apply'),'button button-secondary'):link('Browse the Atlas','/atlas/','button button-secondary'))));
@@ -422,7 +422,7 @@ async function homePage() {
   const {tasks}=await api('/tasks');
   const list=el('div',{class:'paper-list'});
   for(const task of tasks) list.append(el('article',{class:'paper-item'},el('div',{},el('div',{class:'paper-meta'},el('span',{},task.topic),task.synthetic?el('span',{},'Fictional practice task'):el('span',{},'Submitted analysis · review pending')),el('h3',{},task.title),p(task.question)),el('div',{class:'paper-action'},status(task.availability),link(task.my_contribution?'Continue your review':'View question',task.my_contribution?itemLink(task.my_contribution):href('paper='+task.id),'button button-secondary'))));
-  main.append(list,el('div',{class:'form-actions'},link('View maintainer final versions',href('view=finals')),link('Contribution credit',href('view=contributors')),link('Contribution and review FAQ','/#faq-contribute')));
+  main.append(list,el('div',{class:'form-actions'},link('View maintainer final versions',href('view=finals')),link('Contribution credit',href('view=contributors')),link('Contribution and review FAQ','/#faq-contribute'),link('Responding as a paper author?','/#author-contribution')));
 }
 
 async function taskPage(id) {
@@ -765,7 +765,7 @@ function decisionForm(item) {
 }
 
 async function authorUpdatePage() {
-  title('Submit an author update',selectedCase?.title);
+  title('Submit an author revision',selectedCase?.title);
   if(!selectedCase){
     main.append(p('Choose a paper in the Atlas to respond to its analysis.'),link('Find your paper','/atlas/'));
     return;

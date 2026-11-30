@@ -37,3 +37,16 @@ test('reading actions precede contribution access while same-homepage form desti
   assert.ok(home.includes('/?view=login#contributor-access'));
   assert.ok(home.includes('/?view=register#contributor-access'));
 });
+
+test('homepage author FAQ describes the live author-revision workflow instead of a planned intake', async () => {
+  const faq = home.match(/<details id="author-contribution">[\s\S]*?<\/details>/)?.[0];
+  assert.ok(faq, 'author-contribution FAQ must exist');
+  assert.doesNotMatch(faq, /still planned|Contact the maintainer about the current route/i);
+  assert.match(faq, /href="\/atlas\/"/);
+  assert.match(faq, /Submit an author revision/);
+  assert.match(faq, /institutional email/i);
+  assert.match(faq, /private name verification/i);
+  assert.match(faq, /independent scientific review remains separate/i);
+  const guide = await readFile(new URL('../site/participate.html', import.meta.url), 'utf8');
+  assert.match(guide, /Submit an author revision/);
+});

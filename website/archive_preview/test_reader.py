@@ -175,3 +175,20 @@ class PublishedPapers(unittest.TestCase):
                 v1_header = render("v1").split('<nav class="versions"')[0]
                 self.assertIn(original, v1_header)
                 self.assertNotIn(revised, v1_header)
+
+    def test_unresponded_public_case_surfaces_author_revision_action_above_findings(
+        self,
+    ):
+        cid = "math2025-0003"
+        env = SimpleNamespace(
+            role="public",
+            publication=None,
+            metadata="",
+            title_css_url="/atlas/vendor/katex/katex.min.css",
+        )
+        html = views.reader(None, self.atlas, cid, "", env)
+        header_area = html.split('<section class="reading">')[0]
+        self.assertIn(
+            f'href="/contribute.html?view=author-update&amp;case={cid}"', header_area
+        )
+        self.assertIn("Submit an author revision", header_area)

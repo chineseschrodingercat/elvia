@@ -1,13 +1,20 @@
 "use strict";
 (() => {
+  function isDetails(node) {
+    return Boolean(node) && (node.tagName === "DETAILS" ||
+      (typeof HTMLDetailsElement !== "undefined" && node instanceof HTMLDetailsElement));
+  }
   function reveal() {
     let id;
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+    if (!id) return;
     const target = document.getElementById(id);
     if (!target) return;
     let changed = false;
-    for (let node = target; node; node = node.parentElement) {
-      if (node instanceof HTMLDetailsElement && !node.open) {
+    const sibling = document.getElementById(id + "-evidence");
+    const start = isDetails(sibling) ? sibling : target;
+    for (let node = start; node; node = node.parentElement) {
+      if (isDetails(node) && !node.open) {
         node.open = true;
         changed = true;
       }

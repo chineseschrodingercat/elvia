@@ -98,3 +98,17 @@ test('An accessible private acknowledgement does not ask its signed-in contribut
   assert.ok(text(ctx.main).includes('This record is private'));
   assert.ok(!/Sign in with the contributing account/i.test(text(ctx.main)));
 });
+
+test('Contribution entry surfaces direct author-revision routes with and without a selected case', async () => {
+  const visitor = context();
+  await vm.runInNewContext(homeSource + '\nhomePage();', visitor);
+  assert.ok(all(visitor.main, n => n.tag === 'a').some(n => n.attrs.href === '/#author-contribution'));
+
+  const member = context('reviewer');
+  member.selectedCase = {caseId: 'fixture-paper', title: 'Synthetic title', caseUrl: '/atlas/cases/fixture-paper.html'};
+  member.href = (query = '') => '/contribute.html?' + (query ? query + '&' : '') + 'case=fixture-paper';
+  await vm.runInNewContext(homeSource + '\nhomePage();', member);
+  const authorLink = all(member.main, n => n.tag === 'a').find(n => n.attrs.href === '/contribute.html?view=author-update&case=fixture-paper');
+  assert.ok(authorLink, 'selected-case workspace should offer a direct author-revision link');
+  assert.match(text(authorLink), /Submit an author revision/i);
+});

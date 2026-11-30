@@ -669,7 +669,18 @@ class Handler(BaseHTTPRequestHandler):
                         item.update(title=item.get("title",item["case_id"]),paper_url="")
                 return 200, {"pending":statements,"names":names}
             if path == "/api/paper-availability":
-                return 200, {"papers": {r["case_id"]: reports.availability(db, reports.record_keys(r)[0]) for r in reports.atlas_records(self.server.atlas) if reports.record_keys(r)}}
+                revisions = author_editorial.public_catalog(db)
+                papers = {}
+                for r in reports.atlas_records(self.server.atlas):
+                    keys = reports.record_keys(r)
+                    if not keys:
+                        continue
+                    cid = r["case_id"]
+                    entry = reports.availability(db, keys[0])
+                    if cid in revisions:
+                        entry["author_revision"] = revisions[cid]
+                    papers[cid] = entry
+                return 200, {"papers": papers}
             match = re.fullmatch(r"/api/papers/([-a-z0-9_]{1,160})", path)
             if match:
                 context = reports.atlas_context(self.server.atlas, match[1])

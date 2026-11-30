@@ -17,7 +17,9 @@
       const target = document.getElementById(id);
       if (!target) return;
       let expanded = false;
-      for (let node = target; node; node = node.parentElement) {
+      const sibling = document.getElementById(id + "-evidence");
+      const start = sibling && sibling.tagName === "DETAILS" ? sibling : target;
+      for (let node = start; node; node = node.parentElement) {
         if (node.tagName === "DETAILS" && !node.open) {
           node.open = true;
           expanded = true;

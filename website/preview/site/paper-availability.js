@@ -64,7 +64,7 @@
       section.append(compose);
     }catch{section.append(element('small','Author updates could not be loaded. Refresh to try again.'));}
   }
-  window.ELVIA_PAPER_STATUS={attach};
+  window.ELVIA_PAPER_STATUS={attach,catalog};
   document.querySelectorAll('[data-paper-availability]').forEach(node=>{
     attach(node,node.dataset.paperAvailability);
     showAuthorUpdates(node,node.dataset.paperAvailability);

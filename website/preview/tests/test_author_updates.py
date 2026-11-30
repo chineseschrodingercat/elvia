@@ -90,6 +90,64 @@ class AuthorUpdates(unittest.TestCase):
                 "Signed text.",
             )
 
+    def test_paper_availability_surfaces_approved_author_revision_without_private_fields(
+        self,
+    ):
+        self.server.atlas = SyntheticAtlas()
+        member = self.member("Example Author", "author@example.edu")
+        public_client = helpers.Client(self.base)
+        api = "/api/author-updates/synthetic-paper"
+        code, first = member.call(
+            "POST",
+            api,
+            {
+                "version": "v3",
+                "statement": "Corrected step.",
+                "consent": True,
+                "previous_status": "",
+            },
+        )
+        self.assertEqual(code, 201, first)
+        before = public_client.call("GET", "/api/paper-availability")[1]["papers"][
+            "synthetic-paper"
+        ]
+        self.assertNotIn("author_revision", before)
+        self.assertEqual(
+            self.admin.call(
+                "POST",
+                "/api/admin/author-updates/" + first["id"],
+                {
+                    "decision": "approved",
+                    "verify_author": True,
+                    "assessment": "No issue found",
+                    "comment": "Private moderator note.",
+                },
+            )[0],
+            200,
+        )
+        code, pending_edit = member.call(
+            "POST",
+            api,
+            {
+                "version": "v4-draft",
+                "statement": "Unreviewed draft text.",
+                "consent": True,
+                "previous": first["id"],
+                "previous_status": "approved",
+            },
+        )
+        self.assertEqual(code, 201, pending_edit)
+        _, catalog = public_client.call("GET", "/api/paper-availability")
+        entry = catalog["papers"]["synthetic-paper"]
+        self.assertEqual(
+            entry["author_revision"]["assessment"], "No issue found"
+        )
+        self.assertEqual(entry["author_revision"]["version"], "v3")
+        self.assertEqual(entry["author_revision"]["author"], "Example Author")
+        self.assertEqual(entry["author_revision"]["edition"], 1)
+        for secret in ("owner", "email", "proof_url", "comment", "v4-draft"):
+            self.assertNotIn(secret, str(catalog))
+
     def test_publication_notice_uses_verified_mailbox_and_personal_revision_history(
         self,
     ):

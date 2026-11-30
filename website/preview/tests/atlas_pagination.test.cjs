@@ -50,7 +50,7 @@ function openAtlas(hash = "", search = "", options = {}) {
   };
   vm.runInNewContext(script, {
     document,
-    window: {ELVIA_DATA: {records, case_notes: options.caseNotes || {}, research_fields: options.researchFields || {}}, ELVIA_SEARCH: require(path.join(formal, "src/elvia/web/search.js")), ELVIA_CASE_NOTES: require(path.join(formal, "src/elvia/web/case-note.js")), ELVIA_ASSESSMENT: require(path.join(formal, "src/elvia/web/assessment.js")), addEventListener: (name, listener) => { events[name] = listener; }},
+    window: {ELVIA_DATA: {records, case_notes: options.caseNotes || {}, research_fields: options.researchFields || {}}, ELVIA_PAPER_STATUS: options.paperStatus, ELVIA_SEARCH: require(path.join(formal, "src/elvia/web/search.js")), ELVIA_CASE_NOTES: require(path.join(formal, "src/elvia/web/case-note.js")), ELVIA_ASSESSMENT: require(path.join(formal, "src/elvia/web/assessment.js")), addEventListener: (name, listener) => { events[name] = listener; }},
     location, history: {pushState(_state, _unused, value) { setLocation(value); }, replaceState(_state, _unused, value) { setLocation(value); }}, URL, URLSearchParams
   });
   const event = (id, type, value) => {
@@ -301,4 +301,35 @@ test("collapsed additional filters expose active venue and finding counts throug
   assert.equal(atlas.get("more-filters-count").hidden, true);
   atlas.location.search = "?outcome=scope_clarification"; atlas.events.popstate();
   assert.equal(atlas.get("more-filters-count").textContent, " (1 active)");
+});
+
+test("published author revisions update directory card badges, state labels and Assessment filtering while preserving snapshot counts", async () => {
+  const papers = {
+    "pagination-fixture-1": {
+      status: "available",
+      available: true,
+      message: "Available for a contribution.",
+      author_revision: {assessment: "No issue found", author: "Example Author", version: "v3", edition: 1}
+    }
+  };
+  const paperStatus = {
+    catalog: async () => papers,
+    attach(node, caseId) { node.textContent = papers[caseId]?.status === "available" ? "Available for a contribution" : ""; }
+  };
+  const atlas = openAtlas("", "", {paperStatus});
+  const initialMajor = atlas.get("count-major").textContent;
+  const initialNoIssue = atlas.get("count-no_issue_found").textContent;
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.equal(atlas.get("count-major").textContent, initialMajor);
+  assert.equal(atlas.get("count-no_issue_found").textContent, initialNoIssue);
+  const firstRow = atlas.rows()[0];
+  assert.equal(firstRow.children[0].textContent, "01");
+  const sideState = firstRow.children[2].children[0];
+  assert.equal(sideState.children[0].textContent, "No Issue Found");
+  assert.equal(sideState.children[0].className, "severity-tag no_issue_found");
+  assert.equal(sideState.children[1].textContent, "Author revision · Independent review pending");
+  atlas.event("severity", "change", "major");
+  assert.ok(atlas.rows().every(row => row.children[0].textContent !== "01"));
+  atlas.event("severity", "change", "no_issue_found");
+  assert.equal(atlas.rows()[0].children[0].textContent, "01");
 });

@@ -326,8 +326,34 @@ def reader(db, atlas, cid, requested, env):
                 '<span class="paper-source muted">'
                 "Revised manuscript link pending</span>"
             )
-    elif real:
-        header += link("Original paper ↗", audit["landing_url"], "paper-source")
+    else:
+        header_links = []
+        if real:
+            header_links.append(
+                link("Original paper ↗", audit["landing_url"], "paper-source")
+            )
+        if not response:
+            if public:
+                header_links.append(
+                    link(
+                        "Submit an author revision",
+                        "/contribute.html?view=author-update&case=" + cid,
+                        "paper-source",
+                    )
+                )
+            elif not real or cid == f.DELIANG:
+                target = env.ports["author" if real else "example"]
+                header_links.append(
+                    link(
+                        "Submit an author revision",
+                        url(target, "/edit/" + cid),
+                        "paper-source",
+                    )
+                )
+        if len(header_links) == 1:
+            header += header_links[0]
+        elif header_links:
+            header += '<div class="header-links">' + "".join(header_links) + "</div>"
     tabs = ""
     if options:
         tabs = (

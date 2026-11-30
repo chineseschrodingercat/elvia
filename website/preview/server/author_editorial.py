@@ -35,6 +35,28 @@ def public(db, cid):
     return dict(row) if row else None
 
 
+def public_catalog(db):
+    rows = db.execute(
+        """SELECT a.case_id,a.author,coalesce(d.version,a.version) version,
+        coalesce(d.assessment,'Assessment pending') assessment,a.decided,a.edition
+        FROM author_updates a
+        JOIN (SELECT case_id,MAX(edition) edition FROM author_updates WHERE status='approved' GROUP BY case_id) latest
+          ON latest.case_id=a.case_id AND latest.edition=a.edition
+        LEFT JOIN author_review_decisions d ON d.update_id=a.id
+        WHERE a.status='approved'"""
+    ).fetchall()
+    return {
+        row["case_id"]: {
+            "author": row["author"],
+            "version": row["version"],
+            "assessment": row["assessment"],
+            "decided": row["decided"],
+            "edition": row["edition"],
+        }
+        for row in rows
+    }
+
+
 def review(db, atlas, uid, data, moderator, now):
     import author_updates as updates
 
