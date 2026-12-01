@@ -42,6 +42,21 @@ their hashes, and the resulting 31 application tables pass integrity checks.
 
 Each canonical case page links to its own signed author response form. Only a verified institutional account that matches the published byline or has completed a private name check can submit a signed update. First publication binds the account and its verified mailbox to one author on this paper after a staff identity check. Verification sources and moderator decisions stay in operational storage. Author updates accept text and an optional public publication link independently of report reservations. The Author updates tab in the management workspace publishes a response upon approval. A new operational table stores submissions, moderation decisions and public update numbers. Back up and restore it with the existing workspace database. My work links each author to their own responses and private name checks. Publication and standalone authorship approval enqueue recipient-specific messages in the existing transactional mail outbox. The worker retries with stable message identifiers. Installing the feature does not send retrospective notices. Formal scientific revision and review remain governed by the record protocol.
 
+## Archive reader release
+
+The article reader serves numbered ELVIA analyses and one current approved author
+revision per paper. Staff choose its assessment at publication. Returned comments
+remain private. The operational database retains the signed submission separately
+from the edited public fields. A no-issue analysis shows a short result and links
+to its citations and report.
+
+Before replacing the Atlas mount, run
+`uv run --no-sync python -m website.build_archive_reader --atlas ATLAS --out NEW_READER_SQLITE3`.
+Stage and verify this derived file alongside the Atlas. Install it at
+`website/preview/reader-release.sqlite3` during the stopped-writer cutover.
+It must match the Atlas manifest. Only the existing authenticated workflow can
+publish author changes. The localhost demo server is exclusively for previews.
+
 ## Current authentication
 
 Registration opens contribution choices; reviewer access has a separate

@@ -1,6 +1,7 @@
 """Moderated, signed author statements displayed alongside a published case."""
 
 import re
+import author_editorial
 import author_notices
 from urllib.parse import urlsplit
 
@@ -26,12 +27,16 @@ def migrate(db):
         ON author_updates(case_id,owner) WHERE status='pending'""")
 
     identities.migrate(db)
+    author_editorial.migrate(db)
 
 
 def latest(db, case_id, owner):
     return db.execute(
-        """SELECT id,author,statement,version,url,status FROM author_updates
-        WHERE case_id=? AND owner=? ORDER BY rowid DESC LIMIT 1""",
+        """SELECT a.id,a.author,coalesce(d.statement,a.statement) statement,
+        coalesce(d.version,a.version) version,coalesce(d.url,a.url) url,a.status,
+        coalesce(d.comment,'') comment FROM author_updates a
+        LEFT JOIN author_review_decisions d ON a.id=d.update_id
+        WHERE a.case_id=? AND a.owner=? ORDER BY a.rowid DESC LIMIT 1""",
         (case_id, owner),
     ).fetchone()
 
@@ -49,16 +54,7 @@ def checked_text(data, key, limit):
     return value.strip()
 
 
-def submit(db, atlas, user, case_id, data, new_id, now):
-    context = reports.atlas_context(atlas, case_id)
-    reports.need(
-        isinstance(data, dict) and data.get("consent") is True,
-        "Confirm authorship and permission to publish this statement.",
-    )
-    statement = checked_text(data, "statement", 3500)
-    version = checked_text(data, "version", 80)
-    url = checked_text(data, "url", 1500)
-    reports.need(statement, "Write a short public response.")
+def valid_url(url):
     if url:
         try:
             parts = urlsplit(url)
@@ -76,6 +72,30 @@ def submit(db, atlas, user, case_id, data, new_id, now):
             valid,
             "Enter a full http:// or https:// publication link, or leave this field empty.",
         )
+
+
+def submit(db, atlas, user, case_id, data, new_id, now):
+    context = reports.atlas_context(atlas, case_id)
+    reports.need(
+        isinstance(data, dict) and data.get("consent") is True,
+        "Confirm authorship and permission to publish this statement.",
+    )
+    last = latest(db, case_id, user["id"])
+    if "previous_status" in data:
+        reports.need(
+            data["previous_status"] == (last["status"] if last else ""),
+            "Your submission changed. Reopen the form before editing.",
+            409,
+        )
+    if last and data.get("previous") == last["id"]:
+        data = {**{k: last[k] for k in ("statement", "version", "url")}, **data}
+    statement = checked_text(data, "statement", 3500)
+    version = checked_text(data, "version", 80)
+    if "previous_status" in data and not last:
+        reports.need(version, "Enter the manuscript version.")
+    url = checked_text(data, "url", 1500)
+    reports.need(statement, "Write a short public response.")
+    valid_url(url)
     who = identities.identity(db, atlas, context, user)
     reports.need(
         who["mode"] in ("matched", "verified"),
@@ -92,7 +112,6 @@ def submit(db, atlas, user, case_id, data, new_id, now):
         if who["mode"] == "matched"
         else ""
     )
-    last = latest(db, case_id, user["id"])
     pending = db.execute(
         "SELECT * FROM author_identity_checks WHERE case_id=? AND owner=? AND status='pending'",
         (case_id, user["id"]),
@@ -164,8 +183,10 @@ def history(db, case_id, owner):
     return [
         dict(row)
         for row in db.execute(
-            """SELECT status,statement,version,url,edition,created,decided
-        FROM author_updates WHERE case_id=? AND owner=? ORDER BY rowid DESC""",
+            """SELECT a.status,coalesce(d.statement,a.statement) statement,coalesce(d.version,a.version) version,
+        coalesce(d.url,a.url) url,a.edition,a.created,a.decided,coalesce(d.comment,'') comment
+        FROM author_updates a LEFT JOIN author_review_decisions d ON d.update_id=a.id
+        WHERE a.case_id=? AND a.owner=? ORDER BY a.rowid DESC""",
             (case_id, owner),
         )
     ]
@@ -173,8 +194,8 @@ def history(db, case_id, owner):
 
 def my_work(db, atlas, owner):
     rows = db.execute(
-        """SELECT a.case_id,a.title,a.status,a.edition,a.version,COALESCE(a.decided,a.created) AS updated
-        FROM author_updates a JOIN (SELECT MAX(rowid) AS last FROM author_updates WHERE owner=? GROUP BY case_id) recent
+        """SELECT a.case_id,a.title,a.status,a.edition,coalesce(d.version,a.version) version,COALESCE(a.decided,a.created) AS updated
+        FROM author_updates a LEFT JOIN author_review_decisions d ON d.update_id=a.id JOIN (SELECT MAX(rowid) AS last FROM author_updates WHERE owner=? GROUP BY case_id) recent
         ON recent.last=a.rowid""",
         (owner,),
     ).fetchall()
@@ -205,8 +226,10 @@ def public_rows(db, case_id):
     return [
         dict(r)
         for r in db.execute(
-            """SELECT author,statement,version,url,edition,decided
-        FROM author_updates WHERE case_id=? AND status='approved' ORDER BY edition DESC""",
+            """SELECT a.author,coalesce(d.statement,a.statement) statement,
+        coalesce(d.version,a.version) version,coalesce(d.url,a.url) url,a.edition,a.decided
+        FROM author_updates a LEFT JOIN author_review_decisions d ON d.update_id=a.id
+        WHERE a.case_id=? AND a.status='approved' ORDER BY a.edition DESC""",
             (case_id,),
         )
     ]

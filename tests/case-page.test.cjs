@@ -59,17 +59,19 @@ test("full context selector and unsupported clipboard retain manual copy", async
 function disclosureFixture(hash) {
   const events = {};
   const outer = {tagName: "DETAILS", open: false, parentElement: null};
-  const inner = {tagName: "DETAILS", open: false, parentElement: outer};
+  const section = {tagName: "SECTION", parentElement: outer};
+  const heading = {tagName: "H3", parentElement: section, scrollIntoView() { this.scrolled = true; }};
+  const inner = {tagName: "DETAILS", open: false, parentElement: section};
   const alreadyOpen = {tagName: "DETAILS", open: true, parentElement: null};
   const target = {tagName: "H4", parentElement: inner, scrollIntoView() { this.scrolled = true; }};
   const location = {hash};
-  const ids = {"problem-2-analysis": target, "problem-2-evidence": inner};
+  const ids = {"problem-2": heading, "problem-2-analysis": target, "problem-2-evidence": inner};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/elvia/web/case-page.js"), "utf8"), {
     window: {ELVIA_MATH: {renderInto() {}}, location, addEventListener: (event, callback) => { events[event] = callback; }},
     document: {getElementById: id => ids[id] || null,
       querySelectorAll: selector => selector === "details.evidence-details" ? [outer, inner, alreadyOpen] : []}
   });
-  return {events, outer, inner, alreadyOpen, target, location};
+  return {events, outer, inner, alreadyOpen, heading, target, location};
 }
 
 test("a deep link opens its evidence ancestors without losing the target", () => {
@@ -78,6 +80,30 @@ test("a deep link opens its evidence ancestors without losing the target", () =>
   assert.equal(inner.open, true);
   assert.equal(alreadyOpen.open, true);
   assert.equal(target.scrolled, true);
+});
+
+test("a problem-heading fragment expands its sibling evidence disclosure in both static and archive readers", () => {
+  const staticView = disclosureFixture("#problem-2");
+  assert.equal(staticView.outer.open, true);
+  assert.equal(staticView.inner.open, true);
+  assert.equal(staticView.heading.scrolled, true);
+
+  const archiveEvents = {};
+  const archiveOuter = {tagName: "DETAILS", open: false, parentElement: null};
+  const archiveSection = {tagName: "SECTION", parentElement: archiveOuter};
+  const archiveHeading = {tagName: "H3", parentElement: archiveSection, scrollIntoView() { this.scrolled = true; }};
+  const archiveDetails = {tagName: "DETAILS", open: false, parentElement: archiveSection};
+  const location = {hash: "#problem-2"};
+  const ids = {"problem-2": archiveHeading, "problem-2-evidence": archiveDetails};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../website/archive_preview/reading.js"), "utf8"), {
+    location,
+    window: {},
+    addEventListener: (event, callback) => { archiveEvents[event] = callback; },
+    document: {getElementById: id => ids[id] || null, querySelectorAll: () => []}
+  });
+  assert.equal(archiveOuter.open, true);
+  assert.equal(archiveDetails.open, true);
+  assert.equal(archiveHeading.scrolled, true);
 });
 
 test("unknown and malformed fragments do not expand evidence; later hash navigation does", () => {

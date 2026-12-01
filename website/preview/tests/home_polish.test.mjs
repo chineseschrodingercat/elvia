@@ -37,3 +37,25 @@ test('reading actions precede contribution access while same-homepage form desti
   assert.ok(home.includes('/?view=login#contributor-access'));
   assert.ok(home.includes('/?view=register#contributor-access'));
 });
+
+test('homepage author FAQ describes the live author-revision workflow instead of a planned intake', async () => {
+  const faq = home.match(/<details id="author-contribution">[\s\S]*?<\/details>/)?.[0];
+  assert.ok(faq, 'author-contribution FAQ must exist');
+  assert.doesNotMatch(faq, /still planned|Contact the maintainer about the current route/i);
+  assert.match(faq, /href="\/atlas\/"/);
+  assert.match(faq, /Submit an author revision/);
+  assert.match(faq, /institutional email/i);
+  assert.match(faq, /private name verification/i);
+  assert.match(faq, /independent scientific review remains separate/i);
+  const guide = await readFile(new URL('../site/participate.html', import.meta.url), 'utf8');
+  assert.match(guide, /Submit an author revision/);
+});
+
+test('homepage Project navigation is a same-tab internal link and Atlas desktop filters avoid narrow select squeezing', async () => {
+  const header = home.match(/<header\b[\s\S]*?<\/header>/)?.[0] || '';
+  const projectLink = header.match(/<a\b[^>]*href="\/project\.html"[^>]*>[\s\S]*?<\/a>/)?.[0];
+  assert.ok(projectLink, 'homepage header must link to /project.html');
+  assert.doesNotMatch(projectLink, /target="_blank"|<svg\b/);
+  const atlasCss = await readFile(new URL('../../atlas-assets/atlas.css', import.meta.url), 'utf8');
+  assert.match(atlasCss, /\.atlas-section\s+\.toolbar\s*\{[^}]*minmax\(180px/);
+});

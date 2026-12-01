@@ -166,10 +166,22 @@
     else if (href.startsWith("https:")) anchor.rel = "noopener noreferrer";
     return anchor;
   };
+  const authorAssessmentKeys = {
+    "Major": "major",
+    "Minor": "minor",
+    "Needs evidence": "needs_evidence",
+    "No issue found": "no_issue_found"
+  };
+  const authorRevisions = new Map();
+  const effectiveAssessment = record => {
+    const rev = authorRevisions.get(record.case_id);
+    const key = rev && authorAssessmentKeys[rev.assessment];
+    return key ? {key, label: severityLabels[key]} : assessment(record);
+  };
   const tag = record => {
-    const rating = assessment(record);
+    const rating = effectiveAssessment(record);
     const badge = create("span", rating.label, "severity-tag " + rating.key);
-    badge.setAttribute("aria-label", "Preliminary assessment: " + rating.label);
+    badge.setAttribute("aria-label", (authorRevisions.has(record.case_id) ? "ELVIA assessment: " : "Preliminary assessment: ") + rating.label);
     return badge;
   };
   $("count-total").textContent = String(records.length).padStart(2, "0");
@@ -227,7 +239,7 @@
     const field = $("field").value;
     const matches = search(query).filter(({record: r}) =>
       (!venue || r.audit.venue === venue) && (!outcome || r.audit.outcome === outcome) &&
-      (!severity || assessment(r).key === severity) && (!field || researchField(r) === field));
+      (!severity || effectiveAssessment(r).key === severity) && (!field || researchField(r) === field));
     const selected = matches.map(match => match.record);
     const matchById = new Map(matches.map(match => [match.record.case_id, match]));
     $("sort-caption").textContent = query ? "Best match" : "Title · A–Z";
@@ -253,8 +265,11 @@
       const title = prose("a", record.source.title, record, "case-title");
       title.href = "cases/" + encodeURIComponent(record.case_id) + ".html";
       const note = data.case_notes && data.case_notes[record.case_id];
-      const summary = window.ELVIA_CASE_NOTES?.briefPoints?.(record, undefined, note).join(" ") || record.audit.summary;
-      main.append(title, prose("p", summary, record, "case-summary"));
+      const authorRev = authorRevisions.get(record.case_id);
+      const summary = authorRev
+        ? `Author revision by ${authorRev.author}${authorRev.version ? ` (${authorRev.version})` : ""} · Current ELVIA assessment: ${effectiveAssessment(record).label}. Preliminary v${record.revision} analysis retained on the case page.`
+        : (window.ELVIA_CASE_NOTES?.briefPoints?.(record, undefined, note).join(" ") || record.audit.summary);
+      main.append(title, authorRev ? create("p", summary, "case-summary case-revision-summary") : prose("p", summary, record, "case-summary"));
       const match = matchById.get(record.case_id);
       if (query && match) {
         const explanation = create("p", match.explanation, "search-match");
@@ -267,7 +282,7 @@
       }
       const side = create("div", undefined, "case-side");
       const state = create("div");
-      state.append(tag(record), create("p", "Independent review pending", "case-state"));
+      state.append(tag(record), create("p", authorRevisions.has(record.case_id) ? "Author revision · Independent review pending" : "Independent review pending", "case-state"));
       const availability = create("div");
       state.append(availability);
       window.ELVIA_PAPER_STATUS?.attach(availability, record.case_id, true);
@@ -470,4 +485,17 @@
   window.addEventListener("popstate", () => { readFilters(); currentPage = 1; render(); syncHash(); });
   render();
   syncHash();
+  if (window.ELVIA_PAPER_STATUS?.catalog) {
+    window.ELVIA_PAPER_STATUS.catalog().then(papers => {
+      if (!papers || typeof papers !== "object") return;
+      let updated = false;
+      for (const [caseId, info] of Object.entries(papers)) {
+        if (info && info.author_revision && recordsById.has(caseId)) {
+          authorRevisions.set(caseId, info.author_revision);
+          updated = true;
+        }
+      }
+      if (updated && !($("search").value.trim() && !searchData)) render();
+    }).catch(() => {});
+  }
 })();

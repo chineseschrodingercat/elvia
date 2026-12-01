@@ -104,3 +104,16 @@ test("availability failure remains actionable without implying a scientific deci
   assert.equal(retry.textContent, "Check again");
   assert.equal(typeof retry.listeners.click, "function");
 });
+
+test("paper status exposes shared catalog promise for directory synchronization", async () => {
+  const node = create("aside"); node.dataset.paperAvailability = record.case_id;
+  const payload = {status: "available", available: true, message: "Available.", author_revision: {assessment: "No issue found", edition: 1}};
+  const context = {document: {createElement: create, querySelectorAll: () => [node]}, window: {}, URLSearchParams, fetch: async url => {
+    if (url.startsWith("/api/author-updates/")) return {ok: true, json: async () => ({updates: []})};
+    return {ok: true, json: async () => ({papers: {[record.case_id]: payload}})};
+  }};
+  vm.runInNewContext(fs.readFileSync("website/preview/site/paper-availability.js", "utf8"), context);
+  assert.equal(typeof context.window.ELVIA_PAPER_STATUS.catalog, "function");
+  const papers = await context.window.ELVIA_PAPER_STATUS.catalog();
+  assert.deepEqual(papers[record.case_id].author_revision, payload.author_revision);
+});

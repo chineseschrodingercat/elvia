@@ -19,6 +19,7 @@ import secrets
 import sqlite3
 import stat
 import string
+import sys
 import threading
 import time
 import zipfile
@@ -35,6 +36,7 @@ from email_access import EmailAccess, MailError, eligible_email, normalize_email
 from atlas_static import AtlasStatic
 import browser_reports as reports
 import author_updates
+import author_editorial
 import author_identity
 import file_reports as uploads
 import application_workflow as applications
@@ -345,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(blob)))
-        self.send_header("Cache-Control", cache_control(self.path, self.command, status, extra))
+        self.send_header("Cache-Control", (extra or {}).get("Cache-Control") or cache_control(self.path, self.command, status, extra))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -358,6 +360,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'")
         for key, val in (extra or {}).items():
+            if key == "Cache-Control": continue
             if key.casefold()=='set-cookie' and getattr(self,'request_origin',None):
                 val=self.server.origins.cookie(val,self.request_origin)
             self.send_header(key, val)
@@ -624,6 +627,8 @@ class Handler(BaseHTTPRequestHandler):
         if method in ("GET", "HEAD"):
             if path == "/api/health":
                 return 200, {"service": "elvia-independent-local", "version": 6}
+            if path == "/api/public-config" and self.server.origins.private_origin is None:
+                return 200, {"turnstile_sitekey": ""}
             if path == "/api/session":
                 return 200, {"user": self.public_user(user) if user else None, "csrf": session["csrf"] if session else "", "policy": POLICY,"google":self.server.google.public(self.request_origin),"email_registration":self.server.mailer.public()}
             if path=="/api/admin/email-settings":
@@ -655,6 +660,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/admin/author-updates":
                 self.auth(user,admin=True)
                 statements=author_updates.queue(db)
+                for item in statements:
+                    current=author_editorial.public(db,item["case_id"])
+                    item["previous_assessment"]=current["assessment"] if current else ""
+                    item["published"]=(
+                        {k:current[k] for k in ("edition","version","url","statement")}
+                        if current
+                        else None
+                    )
                 names=author_identity.pending_names(db)
                 for item in statements+names:
                     try:
@@ -664,7 +677,18 @@ class Handler(BaseHTTPRequestHandler):
                         item.update(title=item.get("title",item["case_id"]),paper_url="")
                 return 200, {"pending":statements,"names":names}
             if path == "/api/paper-availability":
-                return 200, {"papers": {r["case_id"]: reports.availability(db, reports.record_keys(r)[0]) for r in reports.atlas_records(self.server.atlas) if reports.record_keys(r)}}
+                revisions = author_editorial.public_catalog(db)
+                papers = {}
+                for r in reports.atlas_records(self.server.atlas):
+                    keys = reports.record_keys(r)
+                    if not keys:
+                        continue
+                    cid = r["case_id"]
+                    entry = reports.availability(db, keys[0])
+                    if cid in revisions:
+                        entry["author_revision"] = revisions[cid]
+                    papers[cid] = entry
+                return 200, {"papers": papers}
             match = re.fullmatch(r"/api/papers/([-a-z0-9_]{1,160})", path)
             if match:
                 context = reports.atlas_context(self.server.atlas, match[1])
@@ -859,7 +883,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and decision_path:
             self.auth(user,admin=True)
             data=self.body()
-            author_updates.decide(db,self.server.atlas,decision_path[1],data.get("decision"),user["id"],stamp(),data.get("verify_author"))
+            author_editorial.review(db,self.server.atlas,decision_path[1],data,user["id"],stamp())
             return 200, {"status":data["decision"]}
         if path=='/api/admin/roles' and method=='POST':
             self.auth(user,maintainer=True)
@@ -1520,6 +1544,9 @@ class Handler(BaseHTTPRequestHandler):
                 # Reserve the whole decoded mount before the general static
                 # handler, so aliases cannot bypass the Atlas manifest.
                 decoded = unquote(path)
+                reader = getattr(self.server, "archive_reader", None)
+                if reader and reader.serve(self, path):
+                    return
                 if path == "/sitemap.xml":
                     result = self.server.atlas.read("sitemap.xml")
                     require(result is not None, "Page not found.", 404)
@@ -1610,6 +1637,14 @@ def main():
         if args.login_proxy_key_file is not None:load_proxy_key(args.login_proxy_key_file,expected_root=ROOT.parent)
     except ValueError as exc:parser.error(str(exc))
     service = make_server(args.data_dir, args.port,private_origin=args.private_origin,login_proxy_key_file=args.login_proxy_key_file)
+    reader_file = SITE.parent / "reader-release.sqlite3"
+    if reader_file.is_file() and service.atlas.files:
+        repo_root = str(ROOT.parents[1])
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from website.archive_delivery import ArchiveReader
+
+        service.archive_reader = ArchiveReader(reader_file, service.atlas)
     print(f"ELVIA independent local service: http://127.0.0.1:{service.server_port}/", flush=True)
     try:
         with applications.NotificationWorker(service.db_path, service.mailer) as worker:

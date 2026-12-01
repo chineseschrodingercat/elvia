@@ -10,6 +10,152 @@ class AuthorUpdates(unittest.TestCase):
     setUp = helpers.ServiceContract.setUp
     tearDown = helpers.ServiceContract.tearDown
 
+    def test_editorial_return_and_single_latest_approved_revision(self):
+        self.server.atlas = SyntheticAtlas()
+        member = self.member("Example Author", "author@example.edu")
+        api = "/api/author-updates/synthetic-paper"
+        data = {
+            "version": "v2",
+            "statement": "Signed text.",
+            "consent": True,
+            "previous_status": "",
+        }
+        code, item = member.call("POST", api, data)
+        self.assertEqual(code, 201, item)
+        endpoint = "/api/admin/author-updates/" + item["id"]
+        self.assertEqual(
+            self.admin.call(
+                "POST", endpoint, {"decision": "approved", "verify_author": True}
+            )[0],
+            400,
+        )
+        self.assertEqual(
+            self.admin.call("POST", endpoint, {"decision": "declined"})[0], 400
+        )
+        self.assertEqual(
+            self.admin.call(
+                "POST",
+                endpoint,
+                {"decision": "declined", "comment": "Add a reference."},
+            )[0],
+            200,
+        )
+        self.assertEqual(
+            member.call("GET", api + "/mine")[1]["latest"]["comment"],
+            "Add a reference.",
+        )
+        self.assertEqual(member.call("GET", api)[1]["updates"], [])
+        code, pending = member.call(
+            "POST",
+            api,
+            {
+                "consent": True,
+                "previous": item["id"],
+                "previous_status": "declined",
+                "url": "https://example.edu/revised",
+            },
+        )
+        self.assertEqual(code, 201, pending)
+        self.assertEqual(
+            self.admin.call(
+                "POST",
+                "/api/admin/author-updates/" + pending["id"],
+                {
+                    "decision": "approved",
+                    "verify_author": True,
+                    "assessment": "No issue found",
+                    "statement": "Edited public text.",
+                },
+            )[0],
+            200,
+        )
+        published = member.call("GET", api)[1]["updates"][0]
+        self.assertEqual(published["statement"], "Edited public text.")
+        self.assertNotIn("comment", published)
+        self.assertEqual(
+            member.call("GET", api + "/mine")[1]["latest"]["statement"],
+            "Edited public text.",
+        )
+        with helpers.connect(self.server.db_path) as db:
+            import author_editorial
+
+            self.assertEqual(
+                author_editorial.public(db, "synthetic-paper")["assessment"],
+                "No issue found",
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT statement FROM author_updates WHERE id=?", (pending["id"],)
+                ).fetchone()[0],
+                "Signed text.",
+            )
+
+    def test_paper_availability_surfaces_approved_author_revision_without_private_fields(
+        self,
+    ):
+        self.server.atlas = SyntheticAtlas()
+        member = self.member("Example Author", "author@example.edu")
+        public_client = helpers.Client(self.base)
+        api = "/api/author-updates/synthetic-paper"
+        code, first = member.call(
+            "POST",
+            api,
+            {
+                "version": "v3",
+                "statement": "Corrected step.",
+                "consent": True,
+                "previous_status": "",
+            },
+        )
+        self.assertEqual(code, 201, first)
+        before = public_client.call("GET", "/api/paper-availability")[1]["papers"][
+            "synthetic-paper"
+        ]
+        self.assertNotIn("author_revision", before)
+        self.assertEqual(
+            self.admin.call(
+                "POST",
+                "/api/admin/author-updates/" + first["id"],
+                {
+                    "decision": "approved",
+                    "verify_author": True,
+                    "assessment": "No issue found",
+                    "comment": "Private moderator note.",
+                },
+            )[0],
+            200,
+        )
+        code, pending_edit = member.call(
+            "POST",
+            api,
+            {
+                "version": "v4-draft",
+                "statement": "Unreviewed draft text.",
+                "consent": True,
+                "previous": first["id"],
+                "previous_status": "approved",
+            },
+        )
+        self.assertEqual(code, 201, pending_edit)
+        _, catalog = public_client.call("GET", "/api/paper-availability")
+        entry = catalog["papers"]["synthetic-paper"]
+        self.assertEqual(
+            entry["author_revision"]["assessment"], "No issue found"
+        )
+        self.assertEqual(entry["author_revision"]["version"], "v3")
+        self.assertEqual(entry["author_revision"]["author"], "Example Author")
+        self.assertEqual(entry["author_revision"]["edition"], 1)
+        for secret in ("owner", "email", "proof_url", "comment", "v4-draft"):
+            self.assertNotIn(secret, str(catalog))
+        code, pub_cfg = public_client.call("GET", "/api/public-config")
+        self.assertEqual(code, 200)
+        self.assertEqual(pub_cfg, {"turnstile_sitekey": ""})
+        queue = self.admin.call("GET", "/api/admin/author-updates")[1]["pending"]
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]["published"]["version"], "v3")
+        self.assertEqual(queue[0]["published"]["statement"], "Corrected step.")
+        self.assertEqual(queue[0]["published"]["edition"], 1)
+
     def test_publication_notice_uses_verified_mailbox_and_personal_revision_history(
         self,
     ):
@@ -33,7 +179,13 @@ class AuthorUpdates(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(
                 self.admin.call(
-                    "POST", moderate, {"decision": "approved", "verify_author": True}
+                    "POST",
+                    moderate,
+                    {
+                        "assessment": "Minor",
+                        "decision": "approved",
+                        "verify_author": True,
+                    },
                 )[0],
                 200,
             )
@@ -99,7 +251,7 @@ class AuthorUpdates(unittest.TestCase):
             self.admin.call(
                 "POST",
                 "/api/admin/author-updates/" + later["id"],
-                {"decision": "approved"},
+                {"assessment": "Minor", "decision": "approved"},
             )[0],
             200,
         )
@@ -164,16 +316,23 @@ class AuthorUpdates(unittest.TestCase):
         endpoint = "/api/admin/author-identity/" + receipt["id"]
         self.assertEqual(
             reader.call(
-                "POST", endpoint, {"decision": "approved", "verify_author": True}
+                "POST",
+                endpoint,
+                {"assessment": "Minor", "decision": "approved", "verify_author": True},
             )[0],
             403,
         )
         self.assertEqual(
-            self.admin.call("POST", endpoint, {"decision": "approved"})[0], 400
+            self.admin.call(
+                "POST", endpoint, {"assessment": "Minor", "decision": "approved"}
+            )[0],
+            400,
         )
         self.assertEqual(
             self.admin.call(
-                "POST", endpoint, {"decision": "approved", "verify_author": True}
+                "POST",
+                endpoint,
+                {"assessment": "Minor", "decision": "approved", "verify_author": True},
             )[0],
             200,
         )
@@ -186,7 +345,9 @@ class AuthorUpdates(unittest.TestCase):
         )
         self.assertEqual(
             self.admin.call(
-                "POST", endpoint, {"decision": "approved", "verify_author": True}
+                "POST",
+                endpoint,
+                {"assessment": "Minor", "decision": "approved", "verify_author": True},
             )[0],
             200,
         )
@@ -204,7 +365,7 @@ class AuthorUpdates(unittest.TestCase):
             self.admin.call(
                 "POST",
                 "/api/admin/author-updates/" + item["id"],
-                {"decision": "approved"},
+                {"assessment": "Minor", "decision": "approved"},
             )[0],
             200,
         )
@@ -234,7 +395,7 @@ class AuthorUpdates(unittest.TestCase):
             self.admin.call(
                 "POST",
                 "/api/admin/author-updates/au_123",
-                {"decision": "approved", "verify_author": True},
+                {"assessment": "Minor", "decision": "approved", "verify_author": True},
             )[0],
             409,
         )
@@ -260,7 +421,7 @@ class AuthorUpdates(unittest.TestCase):
             self.admin.call(
                 "POST",
                 "/api/admin/author-updates/" + saved["id"],
-                {"decision": "approved", "verify_author": True},
+                {"assessment": "Minor", "decision": "approved", "verify_author": True},
             )[0],
             200,
         )
@@ -306,7 +467,11 @@ class AuthorUpdates(unittest.TestCase):
                 self.admin.call(
                     "POST",
                     "/api/admin/author-updates/" + current["id"],
-                    {"decision": "approved", "verify_author": True},
+                    {
+                        "assessment": "Minor",
+                        "decision": "approved",
+                        "verify_author": True,
+                    },
                 )[0],
                 expected,
             )
@@ -391,7 +556,10 @@ class AuthorUpdates(unittest.TestCase):
         self.assertEqual(guest.call("GET", path)[1]["updates"], [])
         moderate = "/api/admin/author-updates/" + saved["id"]
         self.assertEqual(
-            member.call("POST", moderate, {"decision": "approved"})[0], 403
+            member.call(
+                "POST", moderate, {"assessment": "Minor", "decision": "approved"}
+            )[0],
+            403,
         )
         self.assertEqual(
             self.admin.call("GET", "/api/admin/author-updates")[1]["pending"][0][
@@ -400,12 +568,21 @@ class AuthorUpdates(unittest.TestCase):
             "author@example.edu",
         )
         self.assertEqual(
-            self.admin.call("POST", moderate, {"decision": "approved"})[0], 400
+            self.admin.call(
+                "POST", moderate, {"assessment": "Minor", "decision": "approved"}
+            )[0],
+            400,
         )
         for _ in range(2):
             self.assertEqual(
                 self.admin.call(
-                    "POST", moderate, {"decision": "approved", "verify_author": True}
+                    "POST",
+                    moderate,
+                    {
+                        "assessment": "Minor",
+                        "decision": "approved",
+                        "verify_author": True,
+                    },
                 )[0],
                 200,
             )
@@ -440,7 +617,7 @@ class AuthorUpdates(unittest.TestCase):
             self.admin.call(
                 "POST",
                 "/api/admin/author-updates/" + second["id"],
-                {"decision": "approved"},
+                {"assessment": "Minor", "decision": "approved"},
             )[0],
             409,
         )
@@ -448,7 +625,7 @@ class AuthorUpdates(unittest.TestCase):
             self.admin.call(
                 "POST",
                 "/api/admin/author-updates/" + replacement["id"],
-                {"decision": "approved"},
+                {"assessment": "Minor", "decision": "approved"},
             )[0],
             200,
         )
@@ -464,7 +641,7 @@ class AuthorUpdates(unittest.TestCase):
             self.admin.call(
                 "POST",
                 "/api/admin/author-updates/" + final["id"],
-                {"decision": "declined"},
+                {"decision": "declined", "comment": "Please revise."},
             )[0],
             200,
         )
