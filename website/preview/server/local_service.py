@@ -300,14 +300,6 @@ class LocalServer(ThreadingHTTPServer):
         if private_origin and login_proxy_key_file is None:raise ValueError('Private sign-in requires the protected login proxy key file.')
         self.login_proxy_key=load_proxy_key(login_proxy_key_file) if login_proxy_key_file is not None else None
         self.atlas = AtlasStatic(SITE / "atlas")
-        reader_file = SITE.parent / "reader-release.sqlite3"
-        if reader_file.is_file() and self.atlas.files:
-            repo_root = str(ROOT.parents[1])
-            if repo_root not in sys.path:
-                sys.path.insert(0, repo_root)
-            from website.archive_delivery import ArchiveReader
-
-            self.archive_reader = ArchiveReader(reader_file, self.atlas)
         self.data_dir = Path(data_dir).resolve()
         self.db_path = initialize(self.data_dir, bootstrap_password, atlas=self.atlas)
         self.attempts = {}
@@ -1645,6 +1637,14 @@ def main():
         if args.login_proxy_key_file is not None:load_proxy_key(args.login_proxy_key_file,expected_root=ROOT.parent)
     except ValueError as exc:parser.error(str(exc))
     service = make_server(args.data_dir, args.port,private_origin=args.private_origin,login_proxy_key_file=args.login_proxy_key_file)
+    reader_file = SITE.parent / "reader-release.sqlite3"
+    if reader_file.is_file() and service.atlas.files:
+        repo_root = str(ROOT.parents[1])
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from website.archive_delivery import ArchiveReader
+
+        service.archive_reader = ArchiveReader(reader_file, service.atlas)
     print(f"ELVIA independent local service: http://127.0.0.1:{service.server_port}/", flush=True)
     try:
         with applications.NotificationWorker(service.db_path, service.mailer) as worker:
