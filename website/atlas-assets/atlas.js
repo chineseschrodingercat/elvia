@@ -265,8 +265,11 @@
       const title = prose("a", record.source.title, record, "case-title");
       title.href = "cases/" + encodeURIComponent(record.case_id) + ".html";
       const note = data.case_notes && data.case_notes[record.case_id];
-      const summary = window.ELVIA_CASE_NOTES?.briefPoints?.(record, undefined, note).join(" ") || record.audit.summary;
-      main.append(title, prose("p", summary, record, "case-summary"));
+      const authorRev = authorRevisions.get(record.case_id);
+      const summary = authorRev
+        ? `Author revision by ${authorRev.author}${authorRev.version ? ` (${authorRev.version})` : ""} · Current ELVIA assessment: ${effectiveAssessment(record).label}. Preliminary v${record.revision} analysis retained on the case page.`
+        : (window.ELVIA_CASE_NOTES?.briefPoints?.(record, undefined, note).join(" ") || record.audit.summary);
+      main.append(title, authorRev ? create("p", summary, "case-summary case-revision-summary") : prose("p", summary, record, "case-summary"));
       const match = matchById.get(record.case_id);
       if (query && match) {
         const explanation = create("p", match.explanation, "search-match");

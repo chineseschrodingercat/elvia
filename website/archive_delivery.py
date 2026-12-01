@@ -20,6 +20,8 @@ ASSETS = {
     "reading.js": "text/javascript; charset=utf-8",
     "evidence-bookmark.js": "text/javascript; charset=utf-8",
     "copy-text.js": "text/javascript; charset=utf-8",
+    "SourceSerif4Variable-Roman.otf.woff2": "font/woff2",
+    "SourceSans3VF-Upright.otf.woff2": "font/woff2",
 }
 
 
@@ -29,8 +31,17 @@ def unpack(value):
 
 @cache
 def asset(name, compressed):
-    data = (HERE / name).read_bytes()
-    return gzip.compress(data, compresslevel=6, mtime=0) if compressed else data
+    source = (
+        HERE.parents[1] / "src/elvia/web" / name
+        if name.endswith(".woff2")
+        else HERE / name
+    )
+    data = source.read_bytes()
+    return (
+        gzip.compress(data, compresslevel=6, mtime=0)
+        if compressed and not name.endswith(".woff2")
+        else data
+    )
 
 
 class ArchiveReader:
@@ -86,15 +97,19 @@ class ArchiveReader:
             return True
         name = path.removeprefix("/assets/")
         if path.startswith("/assets/") and name in ASSETS:
+            is_font = name.endswith(".woff2")
             headers = {
-                "Vary": "Accept-Encoding",
                 "Cache-Control": "public, max-age=31536000, immutable"
-                if handler.path == views.asset_url(name)
+                if is_font or handler.path == views.asset_url(name)
                 else "no-cache",
             }
-            if compressed:
-                headers["Content-Encoding"] = "gzip"
-            handler.send(200, asset(name, compressed), ASSETS[name], headers)
+            if not is_font:
+                headers["Vary"] = "Accept-Encoding"
+                if compressed:
+                    headers["Content-Encoding"] = "gzip"
+            handler.send(
+                200, asset(name, compressed and not is_font), ASSETS[name], headers
+            )
             return True
         article = re.fullmatch(r"/atlas/cases/([-a-z0-9_]+)\.html", path)
         export = re.fullmatch(
@@ -106,6 +121,7 @@ class ArchiveReader:
         cid = (article or export)[1]
         env = SimpleNamespace(
             role="public",
+            staff=False,
             metadata='<meta name="robots" content="noindex,follow">',
             title_css_url=self.title_css_url,
         )
@@ -120,6 +136,11 @@ class ArchiveReader:
                     import author_editorial
 
                     env.publication = author_editorial.public(workspace, cid)
+                    if hasattr(handler, "identify"):
+                        user, _ = handler.identify(workspace)
+                        env.staff = bool(
+                            user and user["role"] in ("admin", "maintainer")
+                        )
                 query = parse_qs(urlsplit(handler.path).query)
                 requested = query.get("version", [""])[0]
                 view, _ = views.f.select_view(
@@ -138,6 +159,17 @@ class ArchiveReader:
                 )
                 html = views.reader(None, atlas, cid, requested, env)
             else:
+                if hasattr(handler, "identify") and getattr(
+                    handler.server, "db_path", None
+                ):
+                    try:
+                        with service.connect(handler.server.db_path) as workspace:
+                            user, _ = handler.identify(workspace)
+                            env.staff = bool(
+                                user and user["role"] in ("admin", "maintainer")
+                            )
+                    except OSError:
+                        pass
                 rev = int(export[2])
                 row = db.execute(
                     "SELECT source FROM pages WHERE cid=? AND rev=?", (cid, rev)

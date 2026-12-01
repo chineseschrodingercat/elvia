@@ -19,6 +19,7 @@ import secrets
 import sqlite3
 import stat
 import string
+import sys
 import threading
 import time
 import zipfile
@@ -299,6 +300,14 @@ class LocalServer(ThreadingHTTPServer):
         if private_origin and login_proxy_key_file is None:raise ValueError('Private sign-in requires the protected login proxy key file.')
         self.login_proxy_key=load_proxy_key(login_proxy_key_file) if login_proxy_key_file is not None else None
         self.atlas = AtlasStatic(SITE / "atlas")
+        reader_file = SITE.parent / "reader-release.sqlite3"
+        if reader_file.is_file() and self.atlas.files:
+            repo_root = str(ROOT.parents[1])
+            if repo_root not in sys.path:
+                sys.path.insert(0, repo_root)
+            from website.archive_delivery import ArchiveReader
+
+            self.archive_reader = ArchiveReader(reader_file, self.atlas)
         self.data_dir = Path(data_dir).resolve()
         self.db_path = initialize(self.data_dir, bootstrap_password, atlas=self.atlas)
         self.attempts = {}
@@ -626,6 +635,8 @@ class Handler(BaseHTTPRequestHandler):
         if method in ("GET", "HEAD"):
             if path == "/api/health":
                 return 200, {"service": "elvia-independent-local", "version": 6}
+            if path == "/api/public-config" and self.server.origins.private_origin is None:
+                return 200, {"turnstile_sitekey": ""}
             if path == "/api/session":
                 return 200, {"user": self.public_user(user) if user else None, "csrf": session["csrf"] if session else "", "policy": POLICY,"google":self.server.google.public(self.request_origin),"email_registration":self.server.mailer.public()}
             if path=="/api/admin/email-settings":
@@ -660,6 +671,11 @@ class Handler(BaseHTTPRequestHandler):
                 for item in statements:
                     current=author_editorial.public(db,item["case_id"])
                     item["previous_assessment"]=current["assessment"] if current else ""
+                    item["published"]=(
+                        {k:current[k] for k in ("edition","version","url","statement")}
+                        if current
+                        else None
+                    )
                 names=author_identity.pending_names(db)
                 for item in statements+names:
                     try:

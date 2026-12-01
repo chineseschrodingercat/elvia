@@ -27,8 +27,9 @@ def url(port, path):
     return f"http://127.0.0.1:{port}{path}"
 
 
-def link(text, path, cls=""):
-    return f'<a href="{e(path)}" class="{e(cls)}">{e(text)}</a>'
+def link(text, path, cls="", *, current=False):
+    active = ' aria-current="page"' if current else ""
+    return f'<a href="{e(path)}" class="{e(cls)}"{active}>{e(text)}</a>'
 
 
 def sign(text):
@@ -52,16 +53,44 @@ def page(title, body, env, *, mode="", science=False, notice="", title_math=Fals
             if science
             else ""
         )
-        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(title)} · ELVIA Evidence Atlas</title>{env.metadata}
-{math_css}<link rel="stylesheet" href="{asset_url("archive.css")}">{script}</head>
-<body class="paper"><a class="skip" href="#content">Skip to content</a>
-<header class="mast"><div><a class="wordmark" href="/">ELVIA</a>
-<nav aria-label="Main navigation"><a href="/atlas/">Evidence Atlas</a>
-<a href="/contribute.html?view=my-work">My work</a></nav></div></header>
-<main id="content">{body}</main><footer><a href="/atlas/">Evidence Atlas</a>
-<a href="/contact.html">Contact</a></footer></body></html>"""
+        work_link = (
+            '<a href="/contribute.html?view=maintainer">Manage</a>'
+            if getattr(env, "staff", False)
+            else '<a href="/contribute.html?view=my-work">My work</a>'
+        )
+        header = (
+            '<header class="mast"><div>'
+            '<a class="wordmark" href="/" aria-label="ELVIA Evidence Atlas home">'
+            '<span class="wordmark-badge" aria-hidden="true">E</span>'
+            '<span class="wordmark-name">ELVIA<span class="wordmark-dot">.</span>'
+            '</span><span class="wordmark-sub">Evidence Atlas</span></a>'
+            '<nav aria-label="Main navigation">'
+            '<a href="/">Home</a><a href="/atlas/">Atlas</a>'
+            '<a href="/project.html">Project</a><a href="/#faq">FAQ</a>'
+            f'{work_link}<a href="/contact.html">Contact</a></nav>'
+            "</div></header>"
+        )
+        footer = (
+            '<footer class="site-footer"><div>'
+            '<a class="footer-wordmark" href="/">ELVIA<span>.</span></a>'
+            '<nav aria-label="Footer navigation">'
+            '<a href="/">Home</a><a href="/atlas/">Atlas</a>'
+            '<a href="/contribute.html">Contribute</a>'
+            '<a href="/project.html">Project</a>'
+            '<a href="/privacy.html">Privacy</a>'
+            '<a href="/terms.html">Terms</a>'
+            '<a href="/contact.html">Contact</a></nav></div></footer>'
+        )
+        return (
+            '<!doctype html><html lang="en"><head><meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+            f"<title>{e(title)} · ELVIA Evidence Atlas</title>{env.metadata}\n"
+            f'{math_css}<link rel="stylesheet" href="{asset_url("archive.css")}">'
+            f"{script}</head>\n"
+            '<body class="paper"><a class="skip" href="#content">Skip to content</a>\n'
+            f"{header}\n"
+            f'<main id="content">{body}</main>{footer}</body></html>'
+        )
     ports = env.ports
     nav = link(
         "Evidence Atlas",
@@ -128,7 +157,7 @@ def export_links(record, number=None):
         items.append(
             link(
                 "Download report files (.zip)",
-                "https://elvia-atlas.org/atlas/evidence/" + record["case_id"] + ".zip",
+                "/atlas/evidence/" + record["case_id"] + ".zip",
             )
         )
     return '<div class="text-links">' + "".join(items) + "</div>"
@@ -227,7 +256,11 @@ def paper_export(atlas, cid, revision, number, kind, env):
         else [("Plain text", "plain"), ("BibTeX", "bibtex"), ("RIS", "ris")]
     )
     links = "".join(
-        link(label, export_path(record, prefix + "-" + key, number))
+        link(
+            label,
+            export_path(record, prefix + "-" + key, number),
+            current=(prefix + "-" + key) == kind,
+        )
         for label, key in formats
     )
     return page(
@@ -381,11 +414,23 @@ def reader(db, atlas, cid, requested, env):
             if response["edited"]
             else ""
         )
+        latest_rev = max(versions)
+        context_note = (
+            '<aside class="analysis-context">'
+            "<p>This author statement responds to ELVIA’s preliminary analysis "
+            f"(v{latest_rev}). Independent scientific review remains pending.</p>"
+            + link(
+                f"Read ELVIA analysis (v{latest_rev}) →",
+                case_url(cid, f"v{latest_rev}"),
+                "analysis-link",
+            )
+            + "</aside>"
+        )
         body = (
             '<section class="reading"><h2>Author statement'
             f"</h2>{details}{manuscript}<div "
             f'class="statement">{paragraphs(response["statement"])}</div>{edited}'
-            "</section>"
+            f"{context_note}</section>"
         )
     elif real:
         body = analysis(atlas, record)

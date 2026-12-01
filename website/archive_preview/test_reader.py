@@ -192,3 +192,64 @@ class PublishedPapers(unittest.TestCase):
             f'href="/contribute.html?view=author-update&amp;case={cid}"', header_area
         )
         self.assertIn("Submit an author revision", header_area)
+
+    def test_public_shell_navigation_relative_bundle_and_export_current_state(self):
+        cid = flow.DELIANG
+        public_env = SimpleNamespace(
+            role="public",
+            publication={
+                "author": "Deliang Wei",
+                "version": "v3",
+                "statement": "Revised proof.",
+                "url": "",
+                "assessment": "No issue found",
+                "edited": 0,
+                "decided": "2026-11-30T07:13:27Z",
+            },
+            metadata="",
+            title_css_url="/atlas/vendor/katex/katex.min.css",
+            staff=False,
+        )
+        author_html = views.reader(None, self.atlas, cid, "", public_env)
+        mast = author_html.split("</header>")[0]
+        for target in (
+            'href="/"',
+            'href="/atlas/"',
+            'href="/project.html"',
+            'href="/#faq"',
+            'href="/contact.html"',
+        ):
+            self.assertIn(target, mast)
+        self.assertNotIn(">Contribute<", mast)
+        self.assertIn('href="/contribute.html?view=my-work">My work</a>', mast)
+        self.assertIn("Read ELVIA analysis (v1)", author_html)
+        self.assertIn(f'href="/atlas/cases/{cid}.html?version=v1"', author_html)
+
+        staff_env = SimpleNamespace(**(public_env.__dict__ | {"staff": True}))
+        staff_html = views.reader(None, self.atlas, cid, "v1", staff_env)
+        self.assertIn(
+            'href="/contribute.html?view=maintainer">Manage</a>',
+            staff_html.split("</header>")[0],
+        )
+        self.assertIn(f'href="/atlas/evidence/{cid}.zip"', staff_html)
+        self.assertNotIn("https://elvia-atlas.org/atlas/evidence/", staff_html)
+
+        export_html = views.paper_export(
+            self.atlas, cid, 1, None, "ai-full", public_env
+        )
+        self.assertIn(
+            'href="/paper-text/'
+            + cid
+            + '/v1/ai-full" class="" aria-current="page">Full</a>',
+            export_html,
+        )
+
+    def test_archive_delivery_serves_reader_fonts(self):
+        from website.archive_delivery import ASSETS, asset
+
+        for font_name in (
+            "SourceSerif4Variable-Roman.otf.woff2",
+            "SourceSans3VF-Upright.otf.woff2",
+        ):
+            self.assertEqual(ASSETS.get(font_name), "font/woff2")
+            self.assertTrue(asset(font_name, False).startswith(b"wOF2"))

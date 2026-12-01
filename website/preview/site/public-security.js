@@ -19,6 +19,10 @@
     const response = await fetch('/api/public-config', {credentials:'same-origin',cache:'no-store'});
     if (!response.ok) throw new Error('The security check is unavailable. Please try again later.');
     const config = await response.json();
+    if (!config.turnstile_sitekey) {
+      if (window.location?.hostname === '127.0.0.1') return null;
+      throw new Error('The security check is unavailable. Please try again later.');
+    }
     await ready();
     return new Promise((resolve,reject) => {
       const dialog = document.createElement('dialog');

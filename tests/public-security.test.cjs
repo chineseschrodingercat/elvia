@@ -28,3 +28,20 @@ test('ordinary requests do not load a challenge', async () => {
   assert.equal(await b.window.ELVIA_SECURITY.token('/me'), null);
   assert.equal(b.children.length, 0);
 });
+
+test('loopback local preview skips widget when unconfigured while public origins fail closed', async () => {
+  const mk = hostname => {
+    const document = {createElement: () => ({}), body: {append() {}}, head: {append(node) { queueMicrotask(() => node.onerror?.()); }}};
+    const window = {location: {hostname}};
+    vm.runInNewContext(source, {
+      window, document, setTimeout, clearTimeout,
+      fetch: async () => ({ok: true, json: async () => ({turnstile_sitekey: ''})}),
+    });
+    return window;
+  };
+  assert.equal(await mk('127.0.0.1').ELVIA_SECURITY.token('/auth/login'), null);
+  await assert.rejects(
+    () => mk('elvia-atlas.org').ELVIA_SECURITY.token('/auth/login'),
+    /security check is unavailable/i
+  );
+});

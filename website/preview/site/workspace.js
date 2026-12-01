@@ -30,7 +30,7 @@ const el = (tag, attrs = {}, ...children) => {
 };
 const p = (text,cls='') => el('p',{class:cls},text);
 const link = (text,href,cls='text-link') => el('a',{href,class:cls},text);
-const editorLink = (text,url) => el('a',{href:url,target:'_blank',rel:'noopener',class:'button button-primary'},text+' ↗',el('span',{class:'visually-hidden'},' (opens in a new tab)'));
+const editorLink = (text,url) => el('a',{href:url,target:'_blank',rel:'noopener',class:'button button-primary'},text+'\u00a0↗',el('span',{class:'visually-hidden'},' (opens in a new tab)'));
 const button = (text,fn,primary=false) => el('button',{type:'button',class:`button ${primary?'button-primary':'button-secondary'}`,onclick:fn},text);
 function safeWorkspaceNext(value) {
   if(!value)return '';
@@ -274,7 +274,7 @@ function loginPage(register=false,forAuthor=false) {
 }
 
 function reportStarter() {
-  return el('section',{class:'report-starter','aria-label':'Prepare a focused report'},el('h2',{},'Prepare your report'),p('Use the PDF or LaTeX template for a first report or a review/revision. Include the source, reasoning and scope of your conclusion.'),el('a',{href:href('view=compose'),target:'_blank',rel:'noopener',class:'text-link'},'Choose a report submission ↗'),link('See the required materials','/participate.html#first-contribution'));
+  return el('section',{class:'report-starter','aria-label':'Prepare a focused report'},el('h2',{},'Prepare your report'),p('Use the PDF or LaTeX template for a first report or a review/revision. Include the source, reasoning and scope of your conclusion.'),el('a',{href:href('view=compose'),target:'_blank',rel:'noopener',class:'text-link'},'Choose a report submission\u00a0↗'),link('See the required materials','/participate.html#first-contribution'));
 
 }
 
@@ -843,13 +843,19 @@ async function authorUpdatePage() {
 async function authorUpdateQueue() {
   const {pending,names}=await api('/admin/author-updates');
   if(!pending.length&&!names.length){main.append(p('No author updates awaiting approval.'));return;}
-  for(const row of [...names,...pending]){
+  for(const [index,row] of [...names,...pending].entries()){
     const nameOnly=!row.statement;
     const needsCheck=nameOnly||row.identity_status==='pending';
     const legacy=!nameOnly&&!row.identity_status;
     const unavailable=!row.paper_url;
-    const details=el('div',{},el('h2',{},link(row.title,'/atlas/cases/'+row.case_id+'.html')),
-      p((nameOnly?'Private name check':'Signed response')+' · '+fmt(row.created),'small'),
+    const pub=!nameOnly?row.published:null;
+    const kind=nameOnly?'Private name check':pub?'Update to edition '+pub.edition:'Signed response';
+    const summary=el('summary',{},
+      el('span',{class:'author-queue-title'},row.title||row.case_id),
+      status(kind),
+      el('span',{class:'small'},row.author+' · '+fmt(row.created)));
+    const details=el('div',{class:'author-queue-body'},
+      el('h2',{},link(row.title,'/atlas/cases/'+row.case_id+'.html')),
       p('Published name: '+row.author),
       p('Account: '+row.account_name+' · '+(row.email||'No verified email'),'small'));
     const reference=(label,url)=>el('a',{href:url,target:'_blank',rel:'noopener noreferrer'},label);
@@ -860,6 +866,20 @@ async function authorUpdateQueue() {
       if(row.proof_url)details.append(p('Private reference supplied by the account holder:'),reference(row.proof_url,row.proof_url));
     }else if(legacy)details.append(p('This earlier response needs identity information. The author can resubmit using the same form.','status-box'));
     else details.append(p('Authorship previously verified for this account and paper.','small'));
+    if(pub){
+      const diff=el('section',{class:'published-diff','aria-label':'Changes against published edition '+pub.edition},
+        el('h3',{},'Changes against published edition '+pub.edition));
+      if((row.version||'')!==(pub.version||''))diff.append(p('Version changed: '+(pub.version||'None')+' → '+(row.version||'None'),'small'));
+      if(!pub.url&&row.url)diff.append(p('Added manuscript link: '+row.url,'small'));
+      else if(pub.url&&!row.url)diff.append(p('Removed manuscript link (was '+pub.url+').','small'));
+      else if((pub.url||'')!==(row.url||''))diff.append(p('Updated manuscript link: '+pub.url+' → '+row.url,'small'));
+      if(row.statement===pub.statement)diff.append(p('Statement unchanged from published edition '+pub.edition+'.','small'));
+      else diff.append(el('div',{class:'statement-diff'},
+        el('div',{class:'diff-pane'},el('strong',{},'Published edition '+pub.edition),p(pub.statement,'author-statement small')),
+        el('div',{class:'diff-pane is-updated'},el('strong',{},'Submitted statement'),p(row.statement,'author-statement small'))));
+      details.append(diff);
+    }
+    const entry=el('details',{class:'admin-section author-queue-entry',open:index===0},summary,details);
     if(!nameOnly){
       const form=el('form',{class:'auth-form form-grid'},
         field('version','Manuscript version','text',row.version,'',true),
@@ -889,14 +909,16 @@ async function authorUpdateQueue() {
           if(!comment.value.trim()){comment.setCustomValidity('Write a comment for the author.');comment.reportValidity();comment.setCustomValidity('');return;}
           submitDecision('declined');
         })));
-      main.append(el('article',{class:'paper-item'},details,form));
+      details.append(form);
+      main.append(entry);
       continue;
     }
     const endpoint=(nameOnly?'/admin/author-identity/':'/admin/author-updates/')+row.id;
     const decision=value=>act(async()=>{await api(endpoint,'POST',{decision:value,verify_author:needsCheck&&value==='approved'});navigate(href('view=maintainer&tab=author-updates',false));});
     const approve=nameOnly?'Verify author':needsCheck?'Verify author and publish':'Approve and publish';
-    main.append(el('article',{class:'paper-item'},details,el('div',{class:'form-actions'},
-      (legacy||unavailable)?null:button(approve,()=>decision('approved'),true),button('Decline',()=>decision('declined')))));
+    details.append(el('div',{class:'form-actions'},
+      (legacy||unavailable)?null:button(approve,()=>decision('approved'),true),button('Decline',()=>decision('declined'))));
+    main.append(entry);
   }
 }
 

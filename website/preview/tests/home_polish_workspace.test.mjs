@@ -10,7 +10,7 @@ const navSource=source.slice(source.indexOf('function nav()'),source.indexOf('fu
 const homeSource=source.slice(source.indexOf('function applicationStatus()'),source.indexOf('async function taskPage('));
 const creditSource=source.slice(source.indexOf('async function creditPage('),source.indexOf('async function emailSettings('));
 
-function node(tag,attrs={},...children){return {tag,attrs,children:children.flat(Infinity).filter(child=>child!=null),append(...items){this.children.push(...items.flat(Infinity).filter(child=>child!=null));}};}
+function node(tag,attrs={},...children){return {tag,attrs,children:children.flat(Infinity).filter(child=>child!=null),addEventListener(){},append(...items){this.children.push(...items.flat(Infinity).filter(child=>child!=null));}};}
 function text(node){return typeof node==='object'?node.children.map(text).join(' '):String(node);}
 function all(node,predicate){return (predicate(node)?[node]:[]).concat(...(node.children||[]).filter(child=>typeof child==='object').map(child=>all(child,predicate)));}
 function context(role=null,application=null){
@@ -111,4 +111,61 @@ test('Contribution entry surfaces direct author-revision routes with and without
   const authorLink = all(member.main, n => n.tag === 'a').find(n => n.attrs.href === '/contribute.html?view=author-update&case=fixture-paper');
   assert.ok(authorLink, 'selected-case workspace should offer a direct author-revision link');
   assert.match(text(authorLink), /Submit an author revision/i);
+});
+
+test('Report starter prevents orphan external-arrow wrapping and moderation queue highlights changes against published edition', async () => {
+  const starterCode = source.slice(source.indexOf('function reportStarter('), source.indexOf('function newPasswordHint('));
+  const starterCtx = context();
+  const starterNode = vm.runInNewContext(starterCode + '\nreportStarter();', starterCtx);
+  const starterLink = all(starterNode, n => n.tag === 'a')[0];
+  assert.ok(text(starterLink).includes('\u00a0↗'), 'arrow must be bound with a non-breaking space');
+
+  const queueCode = source.slice(source.indexOf('async function authorUpdateQueue('), source.indexOf('async function adminPage('));
+  const adminCtx = context('maintainer');
+  adminCtx.field = (name, label, type = 'text', value = '') => {
+    const input = node(type === 'textarea' ? 'textarea' : type === 'select' ? 'select' : 'input', {name, value});
+    input.value = value; input.closest = () => ({});
+    return node('div', {class: 'field'}, node('label', {}, label), input);
+  };
+  adminCtx.check = (name, label) => node('label', {}, node('input', {type: 'checkbox', name}), label);
+  adminCtx.formData = () => ({});
+  adminCtx.navigate = () => {};
+  adminCtx.api = async () => ({
+    names: [],
+    pending: [
+      {
+        id: 'au_link', case_id: 'case-1', title: 'First Paper', author: 'A. Author',
+        account_name: 'A. Author', email: 'a@example.edu', identity_status: 'verified',
+        paper_url: 'https://example.org/p1', created: '2026-11-30T00:00:00Z',
+        version: 'v3', url: 'https://arxiv.org/abs/2505.00000v3', statement: 'Same statement.',
+        previous_assessment: 'No issue found',
+        published: {edition: 1, version: 'v3', url: '', statement: 'Same statement.'},
+      },
+      {
+        id: 'au_text', case_id: 'case-2', title: 'Second Paper', author: 'B. Author',
+        account_name: 'B. Author', email: 'b@example.edu', identity_status: 'verified',
+        paper_url: 'https://example.org/p2', created: '2026-11-30T01:00:00Z',
+        version: 'v4', url: '', statement: 'Updated paragraph.',
+        previous_assessment: 'Minor',
+        published: {edition: 2, version: 'v3', url: '', statement: 'Original paragraph.'},
+      },
+    ],
+  });
+  Object.defineProperty(Object.prototype, 'elements', {
+    configurable: true,
+    get() { return new Proxy({}, {get: () => ({rows: 0, maxLength: 0, value: '', checked: false, setCustomValidity() {}, reportValidity() {}})}); },
+  });
+  try {
+    await vm.runInNewContext(queueCode + '\nauthorUpdateQueue();', adminCtx);
+  } finally {
+    delete Object.prototype.elements;
+  }
+  const entries = all(adminCtx.main, n => n.tag === 'details' && String(n.attrs?.class || '').includes('author-queue-entry'));
+  assert.equal(entries.length, 2, 'pending author items render as collapsible details cards');
+  assert.equal(entries[0].attrs.open, true, 'first queue card opens by default');
+  assert.ok(!entries[1].attrs.open, 'subsequent queue cards start collapsed');
+  assert.match(text(entries[0]), /Statement unchanged from published edition 1/i);
+  assert.match(text(entries[0]), /Added manuscript link/i);
+  assert.match(text(entries[1]), /Original paragraph\./);
+  assert.match(text(entries[1]), /Updated paragraph\./);
 });

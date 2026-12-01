@@ -50,3 +50,12 @@ test('homepage author FAQ describes the live author-revision workflow instead of
   const guide = await readFile(new URL('../site/participate.html', import.meta.url), 'utf8');
   assert.match(guide, /Submit an author revision/);
 });
+
+test('homepage Project navigation is a same-tab internal link and Atlas desktop filters avoid narrow select squeezing', async () => {
+  const header = home.match(/<header\b[\s\S]*?<\/header>/)?.[0] || '';
+  const projectLink = header.match(/<a\b[^>]*href="\/project\.html"[^>]*>[\s\S]*?<\/a>/)?.[0];
+  assert.ok(projectLink, 'homepage header must link to /project.html');
+  assert.doesNotMatch(projectLink, /target="_blank"|<svg\b/);
+  const atlasCss = await readFile(new URL('../../atlas-assets/atlas.css', import.meta.url), 'utf8');
+  assert.match(atlasCss, /\.atlas-section\s+\.toolbar\s*\{[^}]*minmax\(180px/);
+});

@@ -147,6 +147,14 @@ class AuthorUpdates(unittest.TestCase):
         self.assertEqual(entry["author_revision"]["edition"], 1)
         for secret in ("owner", "email", "proof_url", "comment", "v4-draft"):
             self.assertNotIn(secret, str(catalog))
+        code, pub_cfg = public_client.call("GET", "/api/public-config")
+        self.assertEqual(code, 200)
+        self.assertEqual(pub_cfg, {"turnstile_sitekey": ""})
+        queue = self.admin.call("GET", "/api/admin/author-updates")[1]["pending"]
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]["published"]["version"], "v3")
+        self.assertEqual(queue[0]["published"]["statement"], "Corrected step.")
+        self.assertEqual(queue[0]["published"]["edition"], 1)
 
     def test_publication_notice_uses_verified_mailbox_and_personal_revision_history(
         self,

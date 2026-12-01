@@ -328,6 +328,10 @@ test("published author revisions update directory card badges, state labels and 
   assert.equal(sideState.children[0].textContent, "No Issue Found");
   assert.equal(sideState.children[0].className, "severity-tag no_issue_found");
   assert.equal(sideState.children[1].textContent, "Author revision · Independent review pending");
+  const leftSummary = firstRow.children[1].children.find(node => String(node.className || "").includes("case-summary"));
+  assert.match(leftSummary.textContent, /Author revision by Example Author \(v3\)/);
+  assert.match(leftSummary.textContent, /No Issue Found/);
+  assert.match(leftSummary.textContent, /Preliminary v1 analysis retained/);
   atlas.event("severity", "change", "major");
   assert.ok(atlas.rows().every(row => row.children[0].textContent !== "01"));
   atlas.event("severity", "change", "no_issue_found");
