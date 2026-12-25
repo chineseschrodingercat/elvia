@@ -8,6 +8,7 @@ from html import escape as e
 from elvia.public_context import context_exports, review_status
 from elvia.reader_intro import reader_introduction
 from elvia.search_pages import assessment, ordered_problems, problems, supporting
+from website.illustrations import figure, load_places, locator
 
 from . import science
 from . import workflow as f
@@ -40,7 +41,9 @@ def date(value):
     return datetime.fromisoformat(value).strftime("%b %d, %Y").replace(" 0", " ")
 
 
-def page(title, body, env, *, mode="", science=False, notice="", title_math=False):
+def page(
+    title, body, env, *, mode="", science=False, notice="", title_math=False, hero=""
+):
     math_css = ""
     if title_math:
         stylesheet = (
@@ -85,11 +88,13 @@ def page(title, body, env, *, mode="", science=False, notice="", title_math=Fals
             '<!doctype html><html lang="en"><head><meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
             f"<title>{e(title)} · ELVIA Evidence Atlas</title>{env.metadata}\n"
+            '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">'
             f'{math_css}<link rel="stylesheet" href="{asset_url("archive.css")}">'
             f"{script}</head>\n"
-            '<body class="paper"><a class="skip" href="#content">Skip to content</a>\n'
+            f'<body class="paper{" illustrated" if hero else ""}">'
+            '<a class="skip" href="#content">Skip to content</a>\n'
             f"{header}\n"
-            f'<main id="content">{body}</main>{footer}</body></html>'
+            f'<main id="content">{hero}{body}</main>{footer}</body></html>'
         )
     ports = env.ports
     nav = link(
@@ -343,14 +348,17 @@ def reader(db, atlas, cid, requested, env):
         rating = assessment(record).replace("_", " ").capitalize()
     else:
         rating = "Major" if view == "v1" else "Minor"
-    header = (
-        f'<div class="metadata"><span>{e(venue)}</span><span '
-        f'class="assessment"><span>ELVIA assessment</span> {sign(rating)}'
-        "</span></div>"
+    impact = (
+        f'<span class="assessment"><span>ELVIA assessment</span> {sign(rating)}</span>'
     )
-    header += (
-        f'<h1>{heading}</h1><p class="byline">{e(", ".join(audit["authors"]))}</p>'
-    )
+    names = f'<h1>{heading}</h1><p class="byline">{e(", ".join(audit["authors"]))}</p>'
+    if public:
+        header = (
+            f'<p class="metadata"><span>{e(venue)}</span></p>{names}'
+            f'<p class="metadata">{impact}</p>'
+        )
+    else:
+        header = f'<div class="metadata"><span>{e(venue)}</span>{impact}</div>' + names
     if view == "author":
         if response["url"]:
             header += link("Revised manuscript ↗", response["url"], "paper-source")
@@ -457,13 +465,24 @@ def reader(db, atlas, cid, requested, env):
                 "Submit an author revision", url(target, "/edit/" + cid), "quiet-action"
             )
         )
+    hero = ""
+    content = header + tabs + body + foot
+    if public:
+        hero = (
+            f'<div class="case-hero{" long-title" if len(title) > 60 else ""}">'
+            f'<div class="case-hero-text">{header}</div>'
+            f"{locator(load_places()['positions'].get(cid))}</div>"
+        )
+        picture = figure(cid, record["revision"]) if view != "author" else ""
+        content = f'<div class="case-body">{tabs}{picture}{body}{foot}</div>'
     return page(
         title,
-        header + tabs + body + foot,
+        content,
         env,
         science=real and view != "author",
         mode="paper",
         title_math='<span class="katex">' in heading,
+        hero=hero,
     )
 
 

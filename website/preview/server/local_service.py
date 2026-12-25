@@ -1571,9 +1571,9 @@ class Handler(BaseHTTPRequestHandler):
                 # Windows case and separator aliases must not fall through to
                 # the older static handler and bypass the dedicated mount.
                 require(not file.is_relative_to((SITE / "atlas").resolve()), "Page not found.", 404)
-                allowed = {".html", ".css", ".js", ".svg", ".woff2", ".txt", ".tex", ".pdf"}
+                allowed = {".html", ".css", ".js", ".svg", ".webp", ".woff2", ".txt", ".tex", ".pdf"}
                 require(file.suffix in allowed, "Page not found.", 404)
-                content_type = {".js": "text/javascript", ".woff2": "font/woff2"}.get(file.suffix, mimetypes.guess_type(file)[0] or "application/octet-stream")
+                content_type = {".js": "text/javascript", ".webp": "image/webp", ".woff2": "font/woff2"}.get(file.suffix, mimetypes.guess_type(file)[0] or "application/octet-stream")
                 if file.suffix in (".tex", ".pdf"):
                     require(relative in {f"assets/report-templates/{kind}/main.{suffix}" for kind in ("first-report", "revision-report") for suffix in ("tex", "pdf")}, "Page not found.", 404)
                     content_type = "text/plain; charset=utf-8" if file.suffix == ".tex" else "application/pdf"

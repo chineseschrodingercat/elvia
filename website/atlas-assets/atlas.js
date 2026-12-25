@@ -127,6 +127,30 @@
     searchIndex ||= makeSearchIndex(searchData);
     return searchIndex.search(query).map(match => ({...match, record: recordsById.get(match.record.case_id)}));
   }
+  // Each row shows where its paper lies on the map of the collection. The list
+  // reads in full without the optional positions.
+  const places = new Map();
+  let shownPlaces = [];
+  function drawPlace({node, record}) {
+    const place = places.get(record.case_id);
+    if (!place) return;
+    const pin = create("span", undefined, "case-pin");
+    pin.style.left = place[0] + "%";
+    pin.style.top = place[1] + "%";
+    node.append(pin);
+  }
+  function loadPlaces() {
+    if (typeof fetch !== "function" || location.protocol === "file:") return;
+    fetch("paper-map.json")
+      .then(response => response.ok ? response.json() : Promise.reject(new Error("The map is unavailable.")))
+      .then(({frame: [width, height], thumbnail: [left, top, across, down], points}) => {
+        for (const [x, y, , , id] of points) {
+          places.set(id, [(x * width - left * 100) / across, (y * height - top * 100) / down]);
+        }
+        shownPlaces.forEach(drawPlace);
+      })
+      .catch(() => {});
+  }
   const pageSizes = [5, 10, 15, 20];
   let pageSize = 10;
   let currentPage = 1;
@@ -257,11 +281,16 @@
       $("next-page" + suffix).disabled = currentPage >= pageCount;
     }
     $("empty").hidden = selected.length !== 0;
+    shownPlaces = [];
     visible.forEach(record => {
       const row = create("article", undefined, "case-row");
-      row.append(create("span", String(records.indexOf(record) + 1).padStart(2, "0"), "case-number"));
+      const place = create("div", undefined, "case-place");
+      place.append(create("span", String(records.indexOf(record) + 1).padStart(2, "0"), "case-number"));
+      shownPlaces.push({node: place, record});
+      drawPlace(shownPlaces.at(-1));
+      row.append(place);
       const main = create("div");
-      main.append(create("p", `${record.audit.venue.toUpperCase()} / ${record.audit.year} / REV. ${record.revision} / ${researchField(record)}`, "case-meta"));
+      main.append(create("p", `${record.audit.venue} ${record.audit.year}, ${researchField(record)}${record.revision > 1 ? `, version ${record.revision}` : ""}`, "case-meta"));
       const title = prose("a", record.source.title, record, "case-title");
       title.href = "cases/" + encodeURIComponent(record.case_id) + ".html";
       const note = data.case_notes && data.case_notes[record.case_id];
@@ -485,6 +514,7 @@
   window.addEventListener("popstate", () => { readFilters(); currentPage = 1; render(); syncHash(); });
   render();
   syncHash();
+  loadPlaces();
   if (window.ELVIA_PAPER_STATUS?.catalog) {
     window.ELVIA_PAPER_STATUS.catalog().then(papers => {
       if (!papers || typeof papers !== "object") return;

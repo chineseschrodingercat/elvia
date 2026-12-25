@@ -26,6 +26,9 @@ def cache_control(target, method, status, extra=None):
         or any(key.casefold() == "set-cookie" for key in (extra or {}))
     ):
         return "no-store"
+    if path.startswith(("/assets/illustrations/", "/assets/fonts/")):
+        # Pictures and fonts: a day-old copy never misstates a record.
+        return "public, max-age=86400, s-maxage=86400, stale-if-error=86400"
     public = (
         path in PUBLIC_PAGES
         or path.startswith("/atlas/")

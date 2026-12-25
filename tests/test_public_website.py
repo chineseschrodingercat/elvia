@@ -107,6 +107,17 @@ def test_public_reading_is_cacheable_but_workflow_and_query_routes_are_not(app):
     )
 
 
+def test_illustrations_are_served_as_pictures_with_a_bounded_cache(app):
+    result = call(app, "/assets/illustrations/paper-map-1920.webp")
+    assert result["status"] == 200
+    assert result["headers"]["Content-Type"] == "image/webp"
+    assert result["headers"]["Cache-Control"].startswith("public, max-age=86400")
+    assert result["body"][8:12] == b"WEBP"
+    missing = call(app, "/assets/illustrations/missing.webp")
+    assert missing["status"] == 404
+    assert missing["headers"]["Cache-Control"] == "no-store"
+
+
 def test_public_reading_does_not_need_the_operational_database(app, monkeypatch):
     import local_service
 

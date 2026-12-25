@@ -10,6 +10,13 @@ from pathlib import Path
 
 from elvia.search_pages import prepare_index, write_sitemap
 from elvia.site import build_site
+from website.illustrations import (
+    THUMBNAIL,
+    figure,
+    load_places,
+    locator,
+    plain_title,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_ORIGIN = "https://elvia-atlas.org"
@@ -27,6 +34,57 @@ PUBLIC_PAGES = (
 )
 
 
+def write_paper_map(output: Path, records) -> None:
+    """Publish the map positions with the titles the browser shows."""
+    places = load_places()
+    width, height = places["frame"]
+    points = [
+        [
+            round(x / width * 100, 3),
+            round(y / height * 100, 3),
+            plain_title(record["source"]["title"]),
+            f"{record['audit']['venue']} {record['audit']['year']}",
+            record["case_id"],
+        ]
+        for record in records
+        if (place := places["positions"].get(record["case_id"]))
+        for x, y in [place]
+    ]
+    payload = {
+        "format_version": "1",
+        "frame": [width, height],
+        "thumbnail": THUMBNAIL,
+        "points": points,
+    }
+    (output / "paper-map.json").write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8"
+    )
+
+
+def illustrate_case(html: str, record, places) -> str:
+    """Open the static case page with its paper marked on the map."""
+    start = html.index('<p class="detail-publication">')
+    title = html.index('<h1 id="detail-title"')
+    end = html.index("</h1>", title) + len("</h1>")
+    lead = html[start:title]
+    publication, badges = lead.split("</p>", 1)
+    long = len(record["source"]["title"]) > 60
+    heading = publication + "</p>" + html[title:end] + badges
+    band = (
+        f'<div class="case-hero{" long-title" if long else ""}">'
+        '<div class="case-hero-text">'
+        + heading.strip()
+        + "</div>"
+        + locator(places["positions"].get(record["case_id"]))
+        + "</div>"
+    )
+    findings = '<section class="key-findings"'
+    rest = html[end:].replace(
+        findings, figure(record["case_id"], record["revision"]) + findings, 1
+    )
+    return html[:start] + band + rest
+
+
 def build(output: Path, reader_library: Path | None = None) -> int:
     count = build_site(
         [ROOT / "studies" / name / "records" for name in COLLECTIONS],
@@ -39,6 +97,7 @@ def build(output: Path, reader_library: Path | None = None) -> int:
             raise ValueError("Unexpected presentation asset")
         (output / source.name).write_bytes(source.read_bytes())
     payload = json.loads((output / "data.json").read_text("utf-8"))
+    places = load_places()
     for record in payload["records"]:
         page = output / "cases" / (record["case_id"] + ".html")
         html = page.read_text("utf-8")
@@ -46,7 +105,7 @@ def build(output: Path, reader_library: Path | None = None) -> int:
         html = html.replace("base-uri 'none';", "connect-src 'self'; base-uri 'none';")
         html = html.replace(
             "</head>",
-            '<link rel="stylesheet" href="/paper-availability.css">'
+            '<link rel="stylesheet" href="/paper-availability.css?v=illustrated-1">'
             '<script defer src="/paper-availability.js"></script></head>',
         )
         html = html.replace(
@@ -58,7 +117,9 @@ def build(output: Path, reader_library: Path | None = None) -> int:
             "The editor verifies availability before reserving it.</p></aside>"
             '<section class="key-findings"',
         )
+        html = illustrate_case(html, record, places)
         page.write_text(html, "utf-8")
+    write_paper_map(output, payload["records"])
     prepare_index(output, payload, PUBLIC_ORIGIN + "/atlas/")
     write_sitemap(
         output,
