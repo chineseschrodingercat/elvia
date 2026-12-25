@@ -118,13 +118,14 @@ and block real mail/OAuth traffic.
 ## Read-only static edition
 
 `python -m website.static_release --output NEW_SITE` builds every public page and
-all Atlas records into plain files that need no server, database or secrets. The
-contribution page points to GitHub Issues, and account, submission and
-author-update features are absent. The manual **Publish static site** workflow
-(`.github/workflows/pages.yml`) deploys the same build to GitHub Pages. Pages must
-use GitHub Actions as its source and a custom domain, because the site's links
-start at the domain root. This edition does not replace or modify the production
-service or its operational data.
+all Atlas records into plain files that need no server, database or secrets. It is
+a demo copy: elvia-atlas.org stays the main site and does not depend on it or on
+GitHub. Account, submission and author-update links go to the main site. The
+manual **Publish static site** workflow (`.github/workflows/pages.yml`) deploys
+the same build to GitHub Pages at static.elvia-atlas.org; any other static host
+can serve the same files. Pages must use GitHub Actions as its source and a custom
+domain, because the site's links start at the domain root. This copy does not
+replace or modify the production service or its operational data.
 
 ## Production and automatic recovery
 

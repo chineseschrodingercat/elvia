@@ -1,8 +1,9 @@
-"""Build a read-only copy of the ELVIA website that needs no server.
+"""Build a read-only demo copy of the ELVIA website that needs no server.
 
-Every public page and all Atlas records are included. Account, submission and
-author-update features need the private service, so this copy removes their live
-status widgets and points contributors to GitHub issues instead.
+The main site is elvia-atlas.org and does not depend on this copy. The output is
+plain files that any static host can serve. Every public page and all Atlas
+records are included. Account, submission and author-update features need the
+private service, so this copy sends those links to the main site.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from website.build import ROOT, build
 
-ISSUES = "https://github.com/chineseschrodingercat/elvia/issues"
+MAIN_SITE = "https://elvia-atlas.org"
 SITE = ROOT / "website/preview/site"
 
 # Same interface as paper-availability.js, with nothing to load.
@@ -26,15 +27,27 @@ AVAILABILITY_STUB = """(() => {
 })();
 """
 
+# Scripts that only talk to the private service. Pages still load them, so each
+# is replaced by an empty file instead of being deleted.
+SERVICE_SCRIPTS = (
+    "home-entry.js",
+    "participate-entry.js",
+    "public-security.js",
+    "visitor-access.js",
+    "workspace.js",
+)
+
+HOME_NOTICE = f"""<div class="container demo-notice">
+<p class="status-box">This is a read-only demo copy. The full site is
+<a href="{MAIN_SITE}/">elvia-atlas.org</a>.</p>
+</div>"""
+
 CONTRIBUTE_MAIN = """<main class="container workspace legal-page">
-<h1>Contribute through GitHub</h1>
-<p class="lede">This is the read-only edition of ELVIA.</p>
-<p>All {count:,} paper analyses are here to read and search. To report an error, send a
-correction or add evidence, <a href="{issues}">open an issue on GitHub</a> and
-include the case ID shown on the paper's page.</p>
-<p>The account and submission service is part of the
-<a href="https://github.com/chineseschrodingercat/elvia/tree/main/website">open
-source code</a>. It is not running on this copy.</p>
+<h1>Contribute on the main site</h1>
+<p class="lede">This is a read-only demo copy of ELVIA.</p>
+<p>All {count:,} paper analyses are here to read and search. Accounts, reports,
+corrections and author responses are handled on the main site.</p>
+<p><a href="{main_site}/contribute.html">Go to elvia-atlas.org to contribute</a></p>
 <p><a href="/atlas/">Back to the Atlas</a></p>
 </main>"""
 
@@ -48,15 +61,37 @@ def replace_main(page: Path, main: str) -> None:
     page.write_text(html, "utf-8")
 
 
+def send_accounts_to_main_site(output: Path) -> None:
+    """Link account actions to the main site and drop the scripts behind them."""
+    for name in SERVICE_SCRIPTS:
+        (output / name).write_text("// Not used in the demo copy.\n", "utf-8")
+    for page in output.glob("*.html"):
+        html = page.read_text("utf-8")
+        html = html.replace('href="/?view=', f'href="{MAIN_SITE}/?view=')
+        page.write_text(html, "utf-8")
+
+    home = output / "index.html"
+    html = home.read_text("utf-8")
+    if html.count('<main id="main">') != 1:
+        raise SystemExit("The homepage layout changed. Update the demo notice.")
+    html = html.replace('<main id="main">', f'<main id="main">\n{HOME_NOTICE}')
+    home.write_text(html, "utf-8")
+    with (output / "styles.css").open("a", encoding="utf-8") as styles:
+        styles.write("\n.demo-notice { padding-top: 24px; }\n")
+
+
 def release(output: Path) -> int:
     if output.exists():
         raise SystemExit(f"{output} already exists. Choose a new directory.")
     shutil.copytree(SITE, output, ignore=shutil.ignore_patterns("atlas"))
     count = build(output / "atlas")
+    # robots.txt advertises the sitemap at the site root.
+    shutil.copy2(output / "atlas/sitemap.xml", output / "sitemap.xml")
     (output / "paper-availability.js").write_text(AVAILABILITY_STUB, "utf-8")
+    send_accounts_to_main_site(output)
     replace_main(
         output / "contribute.html",
-        CONTRIBUTE_MAIN.format(count=count, issues=ISSUES),
+        CONTRIBUTE_MAIN.format(count=count, main_site=MAIN_SITE),
     )
     size = sum(p.stat().st_size for p in output.rglob("*") if p.is_file())
     if size > 950_000_000:
