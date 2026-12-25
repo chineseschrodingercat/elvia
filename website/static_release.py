@@ -37,7 +37,7 @@ SERVICE_SCRIPTS = (
     "workspace.js",
 )
 
-HOME_NOTICE = f"""<div class="container"><p class="status-box">This is a read-only
+HOME_NOTICE = f"""<div class="container demo-notice"><p class="status-box">This is a read-only
 demo copy. The full site is <a href="{MAIN_SITE}/">elvia-atlas.org</a>.</p></div>"""
 
 CONTRIBUTE_MAIN = """<main class="container workspace legal-page">
@@ -74,6 +74,8 @@ def send_accounts_to_main_site(output: Path) -> None:
         raise SystemExit("The homepage layout changed. Update the demo notice.")
     html = html.replace('<main id="main">', f'<main id="main">\n{HOME_NOTICE}')
     home.write_text(html, "utf-8")
+    with (output / "styles.css").open("a", encoding="utf-8") as styles:
+        styles.write("\n.demo-notice { padding-top: 24px; }\n")
 
 
 def release(output: Path) -> int:
