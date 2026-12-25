@@ -115,6 +115,17 @@ hashes every served file. See [reader bundles](../docs/reader-bundles.md) to
 prepare the PDF library. Omit it only for a source preview without ZIP downloads. Current regression tests use temporary synthetic state
 and block real mail/OAuth traffic.
 
+## Read-only static edition
+
+`python -m website.static_release --output NEW_SITE` builds every public page and
+all Atlas records into plain files that need no server, database or secrets. The
+contribution page points to GitHub Issues, and account, submission and
+author-update features are absent. The manual **Publish static site** workflow
+(`.github/workflows/pages.yml`) deploys the same build to GitHub Pages. Pages must
+use GitHub Actions as its source and a custom domain, because the site's links
+start at the domain root. This edition does not replace or modify the production
+service or its operational data.
+
 ## Production and automatic recovery
 
 `runtime.py` uses Waitress on **127.0.0.1:8799 only**, behind the existing dedicated
