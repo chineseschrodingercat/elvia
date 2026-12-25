@@ -48,12 +48,12 @@ function fixtures() {
   return {full, discovery, searchData, detail};
 }
 
-function openAtlas(variant, {hash = "", query = "", legacy = false} = {}) {
+function openAtlas(variant, {hash = "", query = "", legacy = false, map} = {}) {
   const fixture = fixtures();
-  const requests = [], elements = new Map(), timers = new Map(), events = {};
+  const requests = [], maps = [], elements = new Map(), timers = new Map(), events = {};
   let nextTimer = 1;
   class Node {
-    constructor(tag) { this.tagName = tag; this.children = []; this.attributes = {}; this.className = ""; this._text = ""; this.value = ""; this.listeners = {}; this.open = false; this.disabled = false; this.isConnected = true; }
+    constructor(tag) { this.tagName = tag; this.children = []; this.attributes = {}; this.style = {}; this.className = ""; this._text = ""; this.value = ""; this.listeners = {}; this.open = false; this.disabled = false; this.isConnected = true; }
     get textContent() { return this._text + this.children.map(node => node.textContent).join(""); }
     set textContent(value) { this._text = String(value); this.children = []; }
     append(...nodes) { this.children.push(...nodes); nodes.forEach(node => { node.parent = this; }); }
@@ -82,7 +82,8 @@ function openAtlas(variant, {hash = "", query = "", legacy = false} = {}) {
     document, window, location, URL, URLSearchParams,
     history: {pushState(_state, _title, value) { setLocation(value); }, replaceState(_state, _title, value) { setLocation(value); }},
     setTimeout(handler) { const id = nextTimer++; timers.set(id, handler); return id; },
-    clearTimeout(id) { timers.delete(id); }
+    clearTimeout(id) { timers.delete(id); },
+    ...(map ? {fetch: url => { maps.push(url); return map(clone); }} : {})
   });
   const event = (id, type, value) => { if (value !== undefined) get(id).value = value; assert.equal(typeof get(id).listeners[type], "function"); get(id).emit(type); };
   const flushTimers = () => { const pending = [...timers.values()]; timers.clear(); pending.forEach(fn => fn()); };
@@ -93,7 +94,7 @@ function openAtlas(variant, {hash = "", query = "", legacy = false} = {}) {
     request.emit("load"); await settle();
   };
   const hashChange = value => { location.hash = value; events.hashchange(); };
-  return {fixture, window, get, event, requests, flushTimers, settle, complete, hashChange, events, location, rows: () => get("case-list").children};
+  return {fixture, window, get, event, requests, maps, flushTimers, settle, complete, hashChange, events, location, rows: () => get("case-list").children};
 }
 
 for (const variant of variants) {
@@ -101,7 +102,8 @@ for (const variant of variants) {
     const html = fs.readFileSync(path.join(root, variant, "index.html"), "utf8");
     assert.match(html, /<script\b[^>]*\bsrc="discovery\.js"/);
     assert.doesNotMatch(html, /<script\b[^>]*\bsrc="(?:data|search-data)\.js"/);
-    assert.ok(html.indexOf('src="discovery.js"') < html.indexOf('src="atlas.js?v=discovery-1"'));
+    const ui = html.search(/src="atlas\.js\?v=[\w-]+"/);
+    assert.ok(ui > 0 && html.indexOf('src="discovery.js"') < ui);
   });
 
   test(`${variant}: compact boot paints the list, summaries and filters without a lazy request`, () => {
@@ -113,7 +115,7 @@ for (const variant of variants) {
     assert.match(atlas.rows()[0].textContent, /Paper 01.*Brief 1\./);
     assert.equal(walk(atlas.rows()[0]).find(node => node.className === "case-title").href, "cases/loading-fixture-1.html");
     atlas.event("venue", "change", "Venue B");
-    assert.ok(atlas.rows().every(row => row.textContent.includes("VENUE B")));
+    assert.ok(atlas.rows().every(row => /venue b/i.test(row.textContent)));
     assert.equal(atlas.rows()[0].children[0].textContent, "02");
     if (variant.startsWith("website/")) {
       atlas.event("field", "change", "Mathematics");
@@ -261,3 +263,21 @@ for (const variant of variants) {
     assert.equal(atlas.requests.length, 0);
   });
 }
+
+test("the public list marks each paper on the map and reads in full without it", async () => {
+  const pins = atlas => atlas.rows().map(row => walk(row).filter(node => node.className === "case-pin"));
+  const points = [[50, 50, "Paper 01", "Venue 2025", "loading-fixture-1"], [25, 40, "Paper 12", "Venue 2025", "loading-fixture-12"]];
+  const payload = {frame: [2000, 1000], thumbnail: [200, 100, 1600, 800], points};
+  const atlas = openAtlas("website/atlas-assets", {map: clone => Promise.resolve({ok: true, json: () => Promise.resolve(clone(payload))})});
+  assert.equal(pins(atlas).flat().length, 0);
+  await atlas.settle();
+  assert.deepEqual(atlas.maps, ["paper-map.json"]);
+  assert.deepEqual(pins(atlas).map(found => found.length), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual({...pins(atlas)[0][0].style}, {left: "50%", top: "50%"});
+  atlas.event("next-page", "click");
+  assert.deepEqual({...pins(atlas)[1][0].style}, {left: "18.75%", top: "37.5%"});
+  const offline = openAtlas("website/atlas-assets", {map: () => Promise.reject(new Error("offline"))});
+  await offline.settle();
+  assert.equal(offline.rows().length, 10);
+  assert.match(offline.rows()[0].textContent, /^01.*Paper 01.*Brief 1\./);
+});

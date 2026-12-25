@@ -37,14 +37,14 @@ SERVICE_SCRIPTS = (
     "workspace.js",
 )
 
-HOME_NOTICE = f"""<div class="container demo-notice">
-<p class="status-box">This is a read-only demo copy. The full site is
+HOME_NOTICE = f"""<div class="demo-notice">
+<p class="container">This is a read-only demo copy. The full site is
 <a href="{MAIN_SITE}/">elvia-atlas.org</a>.</p>
 </div>"""
 
 CONTRIBUTE_MAIN = """<main class="container workspace legal-page">
-<h1>Contribute on the main site</h1>
-<p class="lede">This is a read-only demo copy of ELVIA.</p>
+<div class="page-band"><h1>Contribute on the main site</h1>
+<p class="lede">This is a read-only demo copy of ELVIA.</p></div>
 <p>All {count:,} paper analyses are here to read and search. Accounts, reports,
 corrections and author responses are handled on the main site.</p>
 <p><a href="{main_site}/contribute.html">Go to elvia-atlas.org to contribute</a></p>
@@ -77,7 +77,10 @@ def send_accounts_to_main_site(output: Path) -> None:
     html = html.replace('<main id="main">', f'<main id="main">\n{HOME_NOTICE}')
     home.write_text(html, "utf-8")
     with (output / "styles.css").open("a", encoding="utf-8") as styles:
-        styles.write("\n.demo-notice { padding-top: 24px; }\n")
+        styles.write(
+            "\n.demo-notice { padding: 10px 0; background: var(--deep); color: #fff; }"
+            "\n.demo-notice a:hover { color: var(--gold); }\n"
+        )
 
 
 def release(output: Path) -> int:
