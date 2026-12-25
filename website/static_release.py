@@ -37,8 +37,8 @@ SERVICE_SCRIPTS = (
     "workspace.js",
 )
 
-HOME_NOTICE = f"""<div class="container demo-notice"><p class="status-box">This is a read-only
-demo copy. The full site is <a href="{MAIN_SITE}/">elvia-atlas.org</a>.</p></div>"""
+HOME_NOTICE = f"""<div class="container demo-notice">
+<p class="status-box">This is a read-only demo copy. The full site is <a href="{MAIN_SITE}/">elvia-atlas.org</a>.</p></div>"""
 
 CONTRIBUTE_MAIN = """<main class="container workspace legal-page">
 <h1>Contribute on the main site</h1>
