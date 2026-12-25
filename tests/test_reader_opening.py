@@ -108,11 +108,14 @@ def test_static_and_dynamic_introductions_agree_for_every_current_case():
     for study in ("math2025", "icml2025", "neurips2025"):
         dataset = ROOT / "studies" / study
         notes = json.loads((dataset / "case-notes.json").read_text("utf-8"))["cases"]
-        for path in sorted((dataset / "records").glob("*.json")):
+        current = {}
+        for path in (dataset / "records").glob("*.json"):
             record = json.loads(path.read_text("utf-8"))
-            fixtures.append(
-                {"record": record, "note": notes.get(record["case_id"], {})}
-            )
+            known = current.get(record["case_id"])
+            if known is None or known["revision"] < record["revision"]:
+                current[record["case_id"]] = record
+        for case_id, record in sorted(current.items()):
+            fixtures.append({"record": record, "note": notes.get(case_id, {})})
     assert len(fixtures) == 1214
     code = (
         "const fs=require('node:fs');"
