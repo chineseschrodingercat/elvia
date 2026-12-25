@@ -2,14 +2,23 @@
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
-from website.build import illustrate_case, write_paper_map
-from website.illustrations import FIGURES, figure, load_places, locator, plain_title
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from website.build import illustrate_case, write_paper_map  # noqa: E402
+from website.illustrations import (  # noqa: E402
+    FIGURES,
+    figure,
+    load_places,
+    locator,
+    plain_title,
+)
+
 SITE = ROOT / "website/preview/site"
 PICTURE = re.compile(r"/(assets/illustrations/[\w.-]+)")
 
