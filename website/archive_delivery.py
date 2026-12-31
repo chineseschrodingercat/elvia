@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 from website.archive_preview import views
 from website.archive_preview.server import accepts_gzip
 from website.archive_preview.workflow import HERE, need, service
+from website.discovery import related_links
 
 ASSETS = {
     "archive.css": "text/css; charset=utf-8",
@@ -49,7 +50,14 @@ class ArchiveReader:
         self.uri = Path(path).resolve().as_uri() + "?mode=ro&immutable=1"
         with closing(sqlite3.connect(self.uri, uri=True)) as db:
             manifest = db.execute("SELECT manifest FROM release").fetchone()[0]
-            ids = {r[0] for r in db.execute("SELECT DISTINCT cid FROM pages")}
+            current = {
+                cid: unpack(blob)
+                for cid, blob in db.execute(
+                    "SELECT cid,summary FROM pages ORDER BY cid,rev"
+                )
+            }
+            ids = set(current)
+            self.further = related_links(list(current.values()))
             has_styles = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='title_styles'"
             ).fetchone()
@@ -151,6 +159,7 @@ class ArchiveReader:
                     "SELECT meta,html FROM pages WHERE cid=? AND rev=?", (cid, rev)
                 ).fetchone()
                 env.metadata = meta
+                env.further_reading = self.further.get(cid, "")
                 atlas = SimpleNamespace(
                     versions={cid: versions},
                     papers={

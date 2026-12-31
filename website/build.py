@@ -10,6 +10,7 @@ from pathlib import Path
 
 from elvia.search_pages import prepare_index, write_sitemap
 from elvia.site import build_site
+from website.discovery import READING_RELEASE, directories, last_modified, related_links
 from website.illustrations import (
     THUMBNAIL,
     figure,
@@ -17,6 +18,7 @@ from website.illustrations import (
     locator,
     plain_title,
 )
+from website.reading_intro import describe, introduction
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_ORIGIN = "https://elvia-atlas.org"
@@ -98,6 +100,8 @@ def build(output: Path, reader_library: Path | None = None) -> int:
         (output / source.name).write_bytes(source.read_bytes())
     payload = json.loads((output / "data.json").read_text("utf-8"))
     places = load_places()
+    indexes = directories(output, payload["records"])
+    related = related_links(payload["records"])
     for record in payload["records"]:
         page = output / "cases" / (record["case_id"] + ".html")
         html = page.read_text("utf-8")
@@ -118,6 +122,18 @@ def build(output: Path, reader_library: Path | None = None) -> int:
             '<section class="key-findings"',
         )
         html = illustrate_case(html, record, places)
+        note = payload.get("case_notes", {}).get(record["case_id"], {})
+        intro = introduction(record, note)
+        html = describe(html, intro, record["source"]["title"])
+        if intro["coverage"] == "report_summary":
+            start = html.index('id="reader-intro-title"')
+            body = html.index("data-case-prose>", start) + len("data-case-prose>")
+            html = (
+                html[:body] + escape(intro["text"]) + html[html.index("</p>", body) :]
+            )
+        html = html.replace(
+            "</main>", related.get(record["case_id"], "") + "</main>", 1
+        )
         page.write_text(html, "utf-8")
     write_paper_map(output, payload["records"])
     prepare_index(output, payload, PUBLIC_ORIGIN + "/atlas/")
@@ -125,13 +141,27 @@ def build(output: Path, reader_library: Path | None = None) -> int:
         output,
         [PUBLIC_ORIGIN + path for path in PUBLIC_PAGES]
         + [PUBLIC_ORIGIN + "/atlas/"]
+        + indexes
         + [
             PUBLIC_ORIGIN + "/atlas/cases/" + r["case_id"] + ".html"
             for r in payload["records"]
         ],
         last_modified={
-            PUBLIC_ORIGIN + "/atlas/cases/" + r["case_id"] + ".html": r["created_at"]
-            for r in payload["records"]
+            **dict.fromkeys(
+                [
+                    PUBLIC_ORIGIN + "/",
+                    PUBLIC_ORIGIN + "/atlas/",
+                    PUBLIC_ORIGIN + "/project.html",
+                    *indexes,
+                ],
+                READING_RELEASE,
+            ),
+            **{
+                PUBLIC_ORIGIN + "/atlas/cases/" + r["case_id"] + ".html": last_modified(
+                    r
+                )
+                for r in payload["records"]
+            },
         },
     )
     files = [

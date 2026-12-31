@@ -19,6 +19,7 @@ from elvia.site import _public
 from elvia.statement_catalog import prepare_statement_notes
 from website.archive_preview import science, views
 from website.archive_preview.workflow import ROOT
+from website.reading_intro import describe, introduction
 
 
 def pack(value):
@@ -72,10 +73,11 @@ def build_one(args):
             head,
         )
     )
+    meta = describe(meta, introduction(record, note), record["source"]["title"])
     if views.assessment(record) == "no_issue_found" and (
-        "<details" in html or "No findings to report." not in html
+        'class="case-problem"' in html or 'class="review-source"' not in html
     ):
-        raise ValueError("Unexpected empty state: " + cid)
+        raise ValueError("Unexpected scoped analysis: " + cid)
     summary = {
         "case_id": cid,
         "revision": rev,

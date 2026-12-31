@@ -31,9 +31,19 @@ Older `#case=...` and `case.html?case=...` reading links remain supported.
 The stable case identifier is retained in the URL so a title correction does not
 break a shared address. The page shows its current revision; an immutable record
 and its predecessors remain in the dataset. Canonical links identify the public
-HTTPS address. `/sitemap.xml` lists the six public information pages, the Atlas
-and the 300 current case pages. New builds derive that list from the records.
-`/robots.txt` advertises the sitemap.
+HTTPS address. The root sitemap lists the public guides, homepage, Atlas,
+collection directories and canonical cases. The three collection links on
+the homepage and Atlas lead to alphabetical HTML lists. Each paper is at
+most two links from the homepage even with scripting disabled. Related titles
+share terms in their titles. These links do not imply a citation or agreement.
+
+Use the date of a significant reader change for the affected pages in
+`website/discovery.py` and `website/build.py`. A later scientific revision
+retains its own timestamp. Do not advance dates for a build alone. When
+updating a single page, limit the change to that page. The root robots file
+advertises the sitemap. Search Console URL inspection and live rendering
+measure different things. Compare the same submitted URLs across reports
+and separate crawl success from inclusion in the index.
 
 Account and password-completion pages retain `noindex`. Account-related query
 routes, APIs and errors also receive `X-Robots-Tag: noindex, nofollow`. They are

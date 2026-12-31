@@ -47,8 +47,11 @@ Each canonical case page links to its own signed author response form. Only a ve
 The article reader serves numbered ELVIA analyses and one current approved author
 revision per paper. Staff choose its assessment at publication. Returned comments
 remain private. The operational database retains the signed submission separately
-from the edited public fields. A no-issue analysis shows a short result and links
-to its citations and report.
+from the edited public fields. A no-issue analysis shows the inspected version,
+case-specific scope and analysis, source quotations when available, citations
+and report links. For reports with a placeholder summary, the public introduction
+in `reading-summaries.json` is bound to the record revision, record hash and
+report text. Changing those inputs requires another check of the introduction.
 
 Before replacing the Atlas mount, run
 `uv run --no-sync python -m website.build_archive_reader --atlas ATLAS --out NEW_READER_SQLITE3`.
