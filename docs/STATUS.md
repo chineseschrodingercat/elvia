@@ -4,6 +4,17 @@ The public website is [elvia-atlas.org](https://elvia-atlas.org/). It hosts the
 homepage, 1,214-paper Math/ICML/NeurIPS 2025 Atlas and contribution workspace. Windows starts
 the service after boot; the computer must remain awake and connected.
 
+## Discovery and reading scope
+
+[Issue #50](https://github.com/chineseschrodingercat/elvia/issues/50) tracks the
+collection indexes, public reading summaries and sitemap checks. The reader
+distinguishes scope clarifications and retains the original case assessment.
+The collection links work without scripts. Tests cover the former empty state,
+a retained report with a placeholder abstract and a scope clarification. See
+[search discovery](search-discovery.md) for the URL and date policy. Live
+deployment, Search Console processing and subsequent search inclusion are
+separate observations.
+
 ## Author response workflow
 
 Listed authors can submit a signed statement for a specific Atlas case and return to add a public manuscript link. First publication requires staff verification of the byline and institutional mailbox. Name differences follow a private verification route in the same form. The management workspace provides a moderation queue. An approved statement appears alongside the case analysis with a date and its own update number. Signed-in authors can reopen their response and revision history from My work. Approval emails use the verified institutional mailbox and include the case-specific edit link. Existing evidence records retain their published revision history.

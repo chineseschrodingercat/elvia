@@ -6,9 +6,9 @@ from hashlib import sha256
 from html import escape as e
 
 from elvia.public_context import context_exports, review_status
-from elvia.reader_intro import reader_introduction
 from elvia.search_pages import assessment, ordered_problems, problems, supporting
 from website.illustrations import figure, load_places, locator
+from website.reading_intro import introduction
 
 from . import science
 from . import workflow as f
@@ -87,7 +87,7 @@ def page(
         return (
             '<!doctype html><html lang="en"><head><meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-            f"<title>{e(title)} · ELVIA Evidence Atlas</title>{env.metadata}\n"
+            f"<title>{e(title)}</title>{env.metadata}\n"
             '<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">'
             f'{math_css}<link rel="stylesheet" href="{asset_url("archive.css")}">'
             f"{script}</head>\n"
@@ -173,24 +173,39 @@ def analysis(atlas, record):
     if "html" in paper:
         return paper["html"]
     note = paper["note"]
-    intro = reader_introduction(record, note)
+    intro = introduction(record, note)
     result = (
         '<section class="reading"><h2>ELVIA analysis</h2><p class="attribution">'
         + e(review_status(record))
-        + "</p>"
+        + ' · <a href="https://elvia-atlas.org/project.html#protocol">'
+        + "How to read an assessment</a></p>"
     )
-    if assessment(record) == "no_issue_found":
-        result += (
-            '<div class="empty-findings"><span aria-hidden="true">∅</span>'
-            "<div><h3>No findings to report.</h3>"
-            "<p>No issue was identified within the scope of this analysis.</p>"
-            "</div></div>" + export_links(record) + "</section>"
-        )
-        paper["html"] = result
-        return result
+    scoped = assessment(record) == "no_issue_found"
+    if record["audit"]["outcome"] == "scope_clarification":
+        result += "<h3>Scope clarification</h3>"
     result += f"<p data-case-prose>{e(intro['text'])}</p>"
     if intro["scope"]:
         result += f"<p data-case-prose>{e(intro['scope'])}</p>"
+    result += (
+        '<p class="review-source"><strong>Inspected version</strong> · '
+        + e(record["source"]["version"])
+        + "</p>"
+    )
+    if scoped:
+        if len(intro["text"]) < 35 or intro["coverage"] == "scope_only":
+            raise ValueError("Missing case-specific analysis: " + record["case_id"])
+        for quote in note.get("source_quotes", [])[:1]:
+            result += (
+                '<blockquote class="source-quote">'
+                '<p class="scientific-prose" data-case-prose>'
+                + e(quote["text"])
+                + '</p></blockquote><p class="source-quote-citation">'
+                + e(quote["source_identity"] + " · " + quote["locator"])
+                + "</p>"
+            )
+        result += export_links(record) + "</section>"
+        paper["html"] = science.typeset(result, paper["notation"])
+        return paper["html"]
     narrative = problems(record, note, public=True)
     # These section ends are emitted once per numbered finding by problems().
     end = "</div></details></section>"
@@ -474,7 +489,11 @@ def reader(db, atlas, cid, requested, env):
             f"{locator(load_places()['positions'].get(cid))}</div>"
         )
         picture = figure(cid, record["revision"]) if view != "author" else ""
-        content = f'<div class="case-body">{tabs}{picture}{body}{foot}</div>'
+        further = getattr(env, "further_reading", "")
+        content = f'<div class="case-body">{tabs}{picture}{body}{foot}{further}</div>'
+        title = (
+            "Author statement on " if view == "author" else "ELVIA analysis of "
+        ) + title
     return page(
         title,
         content,

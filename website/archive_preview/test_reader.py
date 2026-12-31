@@ -83,14 +83,15 @@ class PublishedPapers(unittest.TestCase):
             self.assertEqual(len(paper["note"]["problems"]), count)
             self.assertEqual(paper["reader"]["revision"], 1)
 
-    def test_no_issue_has_a_completed_empty_state_and_report(self):
+    def test_no_issue_has_analysis_and_report(self):
         cid = next(
             k
             for k, v in self.atlas.versions.items()
             if v[1]["audit"].get("outcome") == "no_issue_found"
         )
         html = views.analysis(self.atlas, self.atlas.versions[cid][1])
-        self.assertIn("No findings to report.", html)
+        self.assertNotIn("No findings to report.", html)
+        self.assertIn("Inspected version", html)
         self.assertNotIn("<details", html)
         self.assertNotIn("<p data-case-prose>.</p>", html)
         self.assertIn("Download report files", html)
